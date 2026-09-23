@@ -14,6 +14,7 @@ export interface PwikiApiServerOptions extends PwikiApiHttpOptions {
   maxResults?: number;
   maxContentChars?: number;
   allowSourceManagement?: boolean;
+  allowKnowledgeAreaManagement?: boolean;
   host?: string;
   port?: number;
   service?: PwikiApiService;
@@ -75,6 +76,7 @@ function parseArgs(args: string[]): PwikiApiServerOptions {
     allowSourceManagement: isLoopback(host),
   };
   let explicitManagement: boolean | undefined;
+  let explicitKnowledgeAreaManagement: boolean | undefined;
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
     const value = args[index + 1];
@@ -83,14 +85,19 @@ function parseArgs(args: string[]): PwikiApiServerOptions {
     if (arg === "--base-path" && value) { options.basePath = value; index++; continue; }
     if (arg === "--allow-source-management") { explicitManagement = true; continue; }
     if (arg === "--no-source-management") { explicitManagement = false; continue; }
+    if (arg === "--allow-knowledge-area-management") { explicitKnowledgeAreaManagement = true; continue; }
+    if (arg === "--no-knowledge-area-management") { explicitKnowledgeAreaManagement = false; continue; }
     if (arg === "--help" || arg === "-h") {
-      console.error("Usage: pwiki-api [--host HOST] [--port PORT] [--base-path DIR] [--allow-source-management]");
+      console.error("Usage: pwiki-api [--host HOST] [--port PORT] [--base-path DIR] [--allow-source-management] [--allow-knowledge-area-management]");
       options.help = true;
       return options;
     }
     throw new Error(`Unknown argument: ${arg}`);
   }
   options.allowSourceManagement = explicitManagement ?? isLoopback(options.host ?? host);
+  options.allowKnowledgeAreaManagement = explicitKnowledgeAreaManagement
+    ?? explicitManagement
+    ?? isLoopback(options.host ?? host);
   return options;
 }
 

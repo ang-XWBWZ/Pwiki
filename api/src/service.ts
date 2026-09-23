@@ -1,12 +1,19 @@
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
-import { normalizeMarkdownRelPath, setRerankerConfig, WikiEngine } from "@llangtop/pwiki-core";
-import type { FileEntry, SearchHit, SourceRef, WikiStatus } from "@llangtop/pwiki-core";
+import {
+  KnowledgeAreaError,
+  normalizeMarkdownRelPath,
+  setRerankerConfig,
+  WikiEngine,
+} from "@llangtop/pwiki-core";
+import type { FileEntry, KnowledgeAreaFile, KnowledgeAreaSummary, SearchHit, SourceRef, WikiStatus } from "@llangtop/pwiki-core";
 import type {
   AddSourceRequest,
   ApiEntry,
   ApiFile,
   ApiFilePage,
+  ApiKnowledgeArea,
+  ApiKnowledgeAreaSummary,
   ApiModel,
   ApiSettings,
   ApiSearchHit,
@@ -20,12 +27,14 @@ import type {
   ModifyEntryRequest,
   MoveEntryRequest,
   RefreshRequest,
+  RegisterEmbeddingModelRequest,
   RerankerSettingsRequest,
   RenameEntryRequest,
   SourceMutationResult,
   SelectModelRequest,
   SemanticSettingsRequest,
   SettingsMutationResult,
+  WriteKnowledgeAreaRequest,
 } from "./contracts.js";
 
 export type ApiServiceErrorCode =
@@ -34,6 +43,8 @@ export type ApiServiceErrorCode =
   | "SOURCE_NOT_FOUND"
   | "SOURCE_EXISTS"
   | "SOURCE_MANAGEMENT_DISABLED"
+  | "KNOWLEDGE_AREA_MANAGEMENT_DISABLED"
+  | "KNOWLEDGE_AREA_NOT_FOUND"
   | "MODEL_NOT_FOUND"
   | "MODEL_SERVICE_ERROR"
   | "ENTRY_NOT_FOUND"
@@ -60,6 +71,8 @@ export interface PwikiApiServiceOptions {
   maxResults?: number;
   maxContentChars?: number;
   allowSourceManagement?: boolean;
+  allowKnowledgeAreaManagement?: boolean;
+  maxKnowledgeAreaChars?: number;
   engine?: WikiEngine;
 }
 
@@ -70,8 +83,10 @@ export interface PwikiApiServiceOptions {
 export class PwikiApiService {
   readonly engine: WikiEngine;
   readonly allowSourceManagement: boolean;
+  readonly allowKnowledgeAreaManagement: boolean;
   private readonly maxResults: number;
   private readonly maxContentChars: number;
+  private readonly maxKnowledgeAreaChars: number;
 
   constructor(options: PwikiApiServiceOptions = {}) {
     this.engine = options.engine ?? new WikiEngine({
@@ -80,8 +95,10 @@ export class PwikiApiService {
       backgroundEmbeddings: options.backgroundEmbeddings ?? true,
     });
     this.allowSourceManagement = options.allowSourceManagement ?? false;
+    this.allowKnowledgeAreaManagement = options.allowKnowledgeAreaManagement ?? this.allowSourceManagement;
     this.maxResults = clampInteger(options.maxResults ?? 50, 1, 200, "maxResults");
     this.maxContentChars = clampInteger(options.maxContentChars ?? 100_000, 1, 2_000_000, "maxContentChars");
+    this.maxKnowledgeAreaChars = clampInteger(options.maxKnowledgeAreaChars ?? 2_000_000, 1, 10_000_000, "maxKnowledgeAreaChars");
   }
 
   status(): ApiStatus {
@@ -208,6 +225,37 @@ export class PwikiApiService {
     };
   }
 
+  listKnowledgeAreas(): ApiKnowledgeAreaSummary[] {
+    try {
+      return this.engine.listKnowledgeAreas().map(toApiKnowledgeAreaSummary);
+    } catch (error) {
+      throw mapKnowledgeAreaError(error);
+    }
+  }
+
+  readKnowledgeArea(areaId: string): ApiKnowledgeArea {
+    const id = requiredText(areaId, "areaId");
+    let area: KnowledgeAreaFile | null;
+    try {
+      area = this.engine.readKnowledgeArea(id);
+    } catch (error) {
+      throw mapKnowledgeAreaError(error);
+    }
+    if (!area) throw new PwikiApiError("KNOWLEDGE_AREA_NOT_FOUND", "knowledge area was not found");
+    return toApiKnowledgeArea(area, this.maxKnowledgeAreaChars);
+  }
+
+  writeKnowledgeArea(areaId: string, request: WriteKnowledgeAreaRequest): ApiKnowledgeArea {
+    this.assertKnowledgeAreaManagement();
+    const id = requiredText(areaId, "areaId");
+    const content = boundedText(request?.content, "content", this.maxKnowledgeAreaChars);
+    try {
+      return toApiKnowledgeArea(this.engine.writeKnowledgeArea(id, content), this.maxKnowledgeAreaChars);
+    } catch (error) {
+      throw mapKnowledgeAreaError(error);
+    }
+  }
+
   async addSource(request: AddSourceRequest): Promise<SourceMutationResult> {
     this.assertSourceManagement();
     const sourcePath = requiredText(request?.path, "path");
@@ -320,8 +368,33 @@ export class PwikiApiService {
     return { sourceId: source.id, relPath };
   }
 
-  listModels(): Array<Record<string, unknown>> {
-    return this.engine.listModels().map((model) => ({ ...model }));
+  listModels(): ApiModel[] {
+    return this.engine.listModels().map(toApiModel);
+  }
+
+  registerModel(request: RegisterEmbeddingModelRequest): SettingsMutationResult {
+    this.assertSourceManagement();
+    try {
+      const model = this.engine.registerEmbeddingModel({
+        id: requiredText(request?.id, "id"),
+        name: request?.name,
+        path: requiredText(request?.path, "path"),
+        dim: request?.dim,
+        maxTokens: request?.maxTokens ?? 512,
+        pooling: request?.pooling ?? "mean",
+        dtype: request?.dtype ?? "fp32",
+        queryInstruction: request?.queryInstruction,
+      });
+      return {
+        settings: this.settings(),
+        message: `已注册嵌入模型 ${model.name}。选择模型并重新生成向量后生效。`,
+      };
+    } catch (error) {
+      throw new PwikiApiError(
+        "INVALID_REQUEST",
+        error instanceof Error ? error.message : "embedding model registration failed",
+      );
+    }
   }
 
   settings(): ApiSettings {
@@ -346,6 +419,7 @@ export class PwikiApiService {
       currentModelId: status.model,
       llm: this.engine.llmInfo,
       sourceManagement: this.allowSourceManagement,
+      knowledgeAreaManagement: this.allowKnowledgeAreaManagement,
     };
   }
 
@@ -400,6 +474,15 @@ export class PwikiApiService {
     }
   }
 
+  private assertKnowledgeAreaManagement(): void {
+    if (!this.allowKnowledgeAreaManagement) {
+      throw new PwikiApiError(
+        "KNOWLEDGE_AREA_MANAGEMENT_DISABLED",
+        "knowledge area management is disabled for this API instance",
+      );
+    }
+  }
+
   private requireSource(selector: string): SourceRef {
     const value = requiredText(selector, "source");
     const source = this.engine.sourceRefs.find((candidate) =>
@@ -437,8 +520,40 @@ function toApiSource(source: SourceRef, fileCount: number): ApiSource {
   return { id: source.id, name: source.name, fileCount };
 }
 
+function toApiKnowledgeAreaSummary(area: KnowledgeAreaSummary): ApiKnowledgeAreaSummary {
+  return {
+    id: area.id,
+    relPath: area.relPath,
+    bytes: area.bytes,
+    updatedAt: area.updatedAt,
+  };
+}
+
+function toApiKnowledgeArea(area: KnowledgeAreaFile, maxChars: number): ApiKnowledgeArea {
+  const content = area.content.slice(0, maxChars);
+  return {
+    ...toApiKnowledgeAreaSummary(area),
+    content,
+    contentHash: area.contentHash,
+    truncated: area.content.length > content.length,
+  };
+}
+
 function toApiModel(model: import("@llangtop/pwiki-core").ModelInfo): ApiModel {
-  return { ...model, languages: [...model.languages] };
+  return {
+    id: model.id,
+    name: model.name,
+    hfRepo: model.hfRepo,
+    dim: model.dim,
+    description: model.description,
+    languages: [...model.languages],
+    maxTokens: model.maxTokens,
+    int8Size: model.int8Size,
+    fp32Size: model.fp32Size,
+    dtype: model.dtype,
+    pooling: model.pooling ?? "mean",
+    local: !!model.localPath,
+  };
 }
 
 function toApiFile(sourceId: string, entry: FileEntry): ApiFile {
@@ -535,13 +650,26 @@ function clampInteger(value: number, min: number, max: number, field: string): n
 function statusForCode(code: ApiServiceErrorCode): number {
   switch (code) {
     case "SOURCE_MANAGEMENT_DISABLED": return 403;
+    case "KNOWLEDGE_AREA_MANAGEMENT_DISABLED": return 403;
     case "MODEL_NOT_FOUND": return 404;
     case "MODEL_SERVICE_ERROR": return 503;
     case "SOURCE_NOT_FOUND":
-    case "ENTRY_NOT_FOUND": return 404;
+    case "ENTRY_NOT_FOUND":
+    case "KNOWLEDGE_AREA_NOT_FOUND": return 404;
     case "SOURCE_EXISTS":
     case "ENTRY_EXISTS": return 409;
     case "INTERNAL": return 500;
     default: return 400;
   }
+}
+
+function mapKnowledgeAreaError(error: unknown): PwikiApiError {
+  if (error instanceof PwikiApiError) return error;
+  if (error instanceof KnowledgeAreaError) {
+    if (error.code === "INVALID_ID") {
+      return new PwikiApiError("INVALID_PATH", "areaId must be a safe relative knowledge area id");
+    }
+    return new PwikiApiError("INTERNAL", "knowledge area file operation failed", 500, true);
+  }
+  return new PwikiApiError("INTERNAL", "knowledge area file operation failed", 500, true);
 }

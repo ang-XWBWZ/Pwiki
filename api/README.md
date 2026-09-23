@@ -54,6 +54,9 @@ API 端不应：
 | `GET` | `/api/v1/files?source=&pathPrefix=` | 浏览源内目录和 Markdown 条目 | 只读 |
 | `GET` | `/api/v1/search?q=&source=&pathPrefix=` | keyword/semantic/hybrid 搜索 | 只读 |
 | `GET` | `/api/v1/entry?source=&path=` | 读取全文 | 只读 |
+| `GET` | `/api/v1/areas` | 列出专属领域知识 Markdown 文件 | 只读 |
+| `GET` | `/api/v1/areas/:areaId` | 读取一个专属领域知识文件 | 只读 |
+| `PUT` | `/api/v1/areas/:areaId` | 创建或完整替换一个专属领域知识文件 | 持久化 |
 | `POST` | `/api/v1/entries` | 创建 Markdown 条目 | 持久化 |
 | `PUT` | `/api/v1/entry` | 覆盖完整 Markdown 内容 | 持久化 |
 | `PATCH` | `/api/v1/entry/title` | 更新 frontmatter 标题 | 持久化 |
@@ -66,6 +69,19 @@ API 端不应：
 `WikiEngine.renameEntry()` 或 `moveEntry()` 的未限定全局路径查找直接暴露给 HTTP。
 同名相对路径必须通过 `sourceId` 消歧；`..`、绝对路径和 source 外路径直接返回
 `INVALID_PATH`。
+
+领域知识文件使用独立的 `areaId`，对应服务端的
+`<WIKI_HOME>/areas/<areaId>.md`，不属于任何 loaded source，不参与 BM25、embedding
+或 refresh。`PUT` 使用完整替换语义，请求体为
+`{"content":"# ..."}`；返回值包含 `contentHash`，便于外部调用方保存后回读校验。
+领域文件写权限由 `allowKnowledgeAreaManagement` 控制；HTTP 服务默认只在 loopback
+绑定时开放。非 loopback 服务需要显式启动：
+
+```bash
+npm run api -- --host 0.0.0.0 --allow-knowledge-area-management
+```
+
+当前 API 没有身份认证和 TLS，因此不要把该写权限服务直接暴露到公网。
 
 ## 页面适配器边界
 

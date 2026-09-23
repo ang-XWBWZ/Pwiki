@@ -61,8 +61,14 @@ import {
   COMPILE_SYSTEM_PROMPT, buildCompilePrompt, parseCompiledResult,
   FILE_LLM_SYSTEM_PROMPT, buildFileLLMPrompt, parseFileLLMResult,
 } from "./lib/semantic-compiler.js";
-import { findModel, getCurrentModel, selectModel, getBuiltinModels } from "./lib/model-registry.js";
-import type { ModelInfo } from "./lib/model-registry.js";
+import { findModel, getCurrentModel, selectModel, getModels, registerLocalModel } from "./lib/model-registry.js";
+import type { ModelInfo, RegisterLocalModelInput } from "./lib/model-registry.js";
+import {
+  listKnowledgeAreas,
+  readKnowledgeArea,
+  writeKnowledgeArea,
+} from "./lib/knowledge-area.js";
+import type { KnowledgeAreaFile, KnowledgeAreaSummary } from "./lib/knowledge-area.js";
 import type {
   SearchMode,
   SearchHit,
@@ -111,6 +117,23 @@ export class WikiEngine {
 
   get sources(): string[] { return cfg.getSources(); }
   get sourceRefs(): SourceRef[] { return listSourceRefs(); }
+
+  // ═══════════════ Knowledge areas ═══════════════
+
+  /** List dedicated area files; these files are not indexed as wiki sources. */
+  listKnowledgeAreas(): KnowledgeAreaSummary[] {
+    return listKnowledgeAreas();
+  }
+
+  /** Read one dedicated area file by its logical ID, without starting a query loop. */
+  readKnowledgeArea(areaId: string): KnowledgeAreaFile | null {
+    return readKnowledgeArea(areaId);
+  }
+
+  /** Create or replace one dedicated area file, without touching search indexes. */
+  writeKnowledgeArea(areaId: string, content: string): KnowledgeAreaFile {
+    return writeKnowledgeArea(areaId, content);
+  }
 
   /** List indexed Markdown entries inside one source-relative prefix. */
   listFiles(sourceSelector: string, pathPrefix = ""): FileEntry[] {
@@ -790,7 +813,9 @@ export class WikiEngine {
     return emb.downloadModel(modelId);
   }
 
-  listModels(): ModelInfo[] { return getBuiltinModels(); }
+  listModels(): ModelInfo[] { return getModels(); }
+
+  registerEmbeddingModel(input: RegisterLocalModelInput): ModelInfo { return registerLocalModel(input); }
 
   /** Persist the active embedding model selection without starting a model load. */
   selectModel(modelId: string): ModelInfo | null { return selectModel(modelId); }

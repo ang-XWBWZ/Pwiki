@@ -7,7 +7,7 @@ cd "$ROOT_DIR"
 
 if [[ $# -ne 1 ]]; then
   echo "Usage: $0 <version>"
-  echo "Example: $0 1.3.7"
+  echo "Example: $0 1.3.10"
   exit 2
 fi
 
@@ -69,9 +69,8 @@ for (const file of [
 NODE
 
 REGISTRY="$(npm config get registry)"
-echo "=== verify npm account: $REGISTRY ==="
-echo "npm login is intentionally not run by this script."
-npm whoami --registry "$REGISTRY"
+echo "=== npm registry: $REGISTRY ==="
+echo "Authentication will be handled by npm during each publish."
 
 echo "=== clean generated dist directories ==="
 for package_dir in "${WORKSPACE_DIRS[@]}"; do

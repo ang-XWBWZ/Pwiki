@@ -49,7 +49,7 @@ export async function semanticSearch(
   const manifest = getManifest(scope?.sourceId);
 
   let queryVec: number[];
-  try { queryVec = await embed(query); } catch { return []; }
+  try { queryVec = await embed(query, "query"); } catch { return []; }
 
   // 减去全局质心（降噪），α=0.3，然后归一化
   const centroid = getCentroid(scope?.sourceId);
@@ -209,7 +209,7 @@ export async function semanticCandidates(
   const manifest = getManifest(scope?.sourceId);
 
   let queryVec: number[];
-  try { queryVec = await embed(query); } catch { return []; }
+  try { queryVec = await embed(query, "query"); } catch { return []; }
 
   // 质心降噪
   const centroid = getCentroid(scope?.sourceId);

@@ -6,13 +6,16 @@ export type { BackgroundQueueStatus } from "./lib/background-queue.js";
 
 export { initWikiConfig, setWikiHome, wikiHome } from "./config.js";
 export { normalizeMarkdownRelPath } from "./lib/source-shard.js";
+export { normalizeKnowledgeAreaId, KnowledgeAreaError } from "./lib/knowledge-area.js";
+export type { KnowledgeAreaFile, KnowledgeAreaSummary, KnowledgeAreaErrorCode } from "./lib/knowledge-area.js";
 
 // Model registry
 export {
   BUILTIN_MODELS as MODELS,
-  getBuiltinModels, findModel, getCurrentModel, selectModel, getDefaultModelId,
+  getBuiltinModels, getRegisteredModels, getModels, findModel, getCurrentModel,
+  selectModel, registerLocalModel, getDefaultModelId,
 } from "./lib/model-registry.js";
-export type { ModelInfo } from "./lib/model-registry.js";
+export type { ModelInfo, RegisterLocalModelInput, EmbeddingDtype, EmbeddingPooling } from "./lib/model-registry.js";
 
 // Types
 export type {
@@ -44,7 +47,7 @@ export { setContent, getContent, hasContent, clearAll, cacheSize } from "./lib/c
 export {
   initialize as initEmbedder,
   isAvailable as embedderAvailable,
-  downloadModel, embed, embedBatch,
+  downloadModel, embed, embedQuery, embedBatch,
   cosineSimilarity,
   getModelName, getModelRepo, getModelSource,
 } from "./lib/embedder.js";

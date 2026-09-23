@@ -8,10 +8,12 @@ import type {
   ModifyEntryRequest,
   MoveEntryRequest,
   RefreshRequest,
+  RegisterEmbeddingModelRequest,
   RenameEntryRequest,
   RerankerSettingsRequest,
   SelectModelRequest,
   SemanticSettingsRequest,
+  WriteKnowledgeAreaRequest,
 } from "./contracts.js";
 import { PwikiApiError, PwikiApiService } from "./service.js";
 
@@ -105,6 +107,17 @@ async function dispatch(
       optionalQuery(url, "path") ?? requiredQuery(url, "relPath"),
     );
   }
+  if (method === "GET" && route === "/areas") return service.listKnowledgeAreas();
+  const knowledgeAreaRoute = route.match(/^\/areas(?:\/(.+))?$/);
+  if (knowledgeAreaRoute?.[1] && method === "GET") {
+    return service.readKnowledgeArea(decodeSegment(knowledgeAreaRoute[1]));
+  }
+  if (knowledgeAreaRoute?.[1] && method === "PUT") {
+    return service.writeKnowledgeArea(
+      decodeSegment(knowledgeAreaRoute[1]),
+      await bodyAs<WriteKnowledgeAreaRequest>(request, maxBodyBytes),
+    );
+  }
   if (method === "POST" && route === "/entries") {
     return service.createEntry(await bodyAs<CreateEntryRequest>(request, maxBodyBytes));
   }
@@ -121,6 +134,9 @@ async function dispatch(
     return service.deleteEntry(await bodyAs<DeleteEntryRequest>(request, maxBodyBytes));
   }
   if (method === "GET" && route === "/models") return service.listModels();
+  if (method === "POST" && route === "/models") {
+    return service.registerModel(await bodyAs<RegisterEmbeddingModelRequest>(request, maxBodyBytes));
+  }
   if (method === "PATCH" && route === "/settings/model") {
     return service.selectModel(await bodyAs<SelectModelRequest>(request, maxBodyBytes));
   }

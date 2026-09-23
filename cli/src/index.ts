@@ -7,10 +7,10 @@ import { resolve, join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 import {
-  WikiEngine, MODELS, findModel,
+  WikiEngine,
   setRerankerConfig,
 } from "@llangtop/pwiki-core";
-import type { RerankerConfig, SearchMode } from "@llangtop/pwiki-core";
+import type { EmbeddingDtype, EmbeddingPooling, RerankerConfig, SearchMode } from "@llangtop/pwiki-core";
 
 // Console encoding fix for Windows
 if (process.platform === "win32") {
@@ -196,6 +196,81 @@ program
     } else console.log(`Created: ${result}`);
   });
 
+// ═══════════════ knowledge areas ═══════════════
+
+const areaCommand = program
+  .command("area")
+  .description("Manage dedicated domain knowledge Markdown files (not indexed as sources)");
+
+areaCommand
+  .command("list")
+  .description("List dedicated domain knowledge files")
+  .action(() => {
+    const areas = engine().listKnowledgeAreas();
+    if (areas.length === 0) {
+      console.log("No knowledge areas.");
+      return;
+    }
+    for (const area of areas) {
+      console.log(`${area.id}  ${area.relPath}  ${area.bytes} bytes  ${area.updatedAt}`);
+    }
+  });
+
+areaCommand
+  .command("read <areaId>")
+  .description("Read one dedicated domain knowledge file")
+  .action((areaId: string) => {
+    try {
+      const area = engine().readKnowledgeArea(areaId);
+      if (!area) {
+        console.error(`Knowledge area not found: ${areaId}`);
+        process.exitCode = 1;
+        return;
+      }
+      console.log(area.content);
+    } catch (error) {
+      console.error(`Knowledge area read failed: ${error instanceof Error ? error.message : String(error)}`);
+      process.exitCode = 1;
+    }
+  });
+
+areaCommand
+  .command("write <areaId>")
+  .description("Create or replace one dedicated domain knowledge file")
+  .option("--content <text>", "Complete Markdown content")
+  .option("--file <path>", "Read complete Markdown content from a UTF-8 file")
+  .action((areaId: string, opts: any) => {
+    if (opts.content !== undefined && opts.file !== undefined) {
+      console.error("Use either --content or --file, not both.");
+      process.exitCode = 1;
+      return;
+    }
+    if (opts.content === undefined && opts.file === undefined) {
+      console.error("Provide --content or --file.");
+      process.exitCode = 1;
+      return;
+    }
+
+    let content = opts.content as string | undefined;
+    if (opts.file !== undefined) {
+      try {
+        content = readFileSync(resolve(opts.file), "utf-8");
+      } catch (error) {
+        console.error(`Knowledge area input could not be read: ${error instanceof Error ? error.message : String(error)}`);
+        process.exitCode = 1;
+        return;
+      }
+    }
+
+    try {
+      const area = engine().writeKnowledgeArea(areaId, content ?? "");
+      console.log(`Written: ${area.id} (${area.bytes} bytes, ${area.contentHash})`);
+    } catch (error) {
+      console.error(`Knowledge area write failed: ${error instanceof Error ? error.message : String(error)}`);
+      process.exitCode = 1;
+    }
+  });
+
 // ═══════════════ status ═══════════════
 
 program
@@ -361,7 +436,8 @@ program
   .description("Download embedding model (~130MB)")
   .option("-m, --model <id>", "Model id", "bge-base-zh-v1.5")
   .action(async (opts: any) => {
-    const model = findModel(opts.model) || MODELS[0];
+    const models = engine().listModels();
+    const model = models.find((candidate) => candidate.id === opts.model) || models[0];
     console.log("Downloading model: " + model.name);
     console.log("   Size: ~" + Math.round(model.int8Size / 1e6) + "MB");
 
@@ -379,10 +455,40 @@ program
   .description("List available embedding models")
   .action(() => {
     console.log("Available embedding models:\n");
-    for (const m of MODELS) {
+    for (const m of engine().listModels()) {
       console.log("  " + m.id);
       console.log("    " + m.name + " — " + m.description);
-      console.log("    dim=" + m.dim + ", lang=" + m.languages.join("/") + ", max=" + m.maxTokens + " tok\n");
+      console.log("    dim=" + m.dim + ", pooling=" + (m.pooling || "mean") + ", dtype=" + (m.dtype || "q8") + ", max=" + m.maxTokens + " tok\n");
+    }
+  });
+
+program
+  .command("model-register <path>")
+  .description("Register a user-provided local Transformers.js ONNX embedding model")
+  .requiredOption("--id <id>", "Model id used by semantic on --use-model")
+  .option("--name <name>", "Display name")
+  .requiredOption("--dim <n>", "Embedding dimension")
+  .option("--max-tokens <n>", "Maximum input tokens", "512")
+  .option("--pooling <type>", "Pooling: mean or last_token", "mean")
+  .option("--dtype <type>", "ONNX dtype: fp32, fp16, q4, q4f16, q8, int8, uint8, or bnb4", "fp32")
+  .option("--query-instruction <text>", "Instruction applied to queries only")
+  .action((path: string, opts: any) => {
+    try {
+      const model = engine().registerEmbeddingModel({
+        id: opts.id,
+        name: opts.name,
+        path,
+        dim: Number(opts.dim),
+        maxTokens: Number(opts.maxTokens),
+        pooling: opts.pooling as EmbeddingPooling,
+        dtype: opts.dtype as EmbeddingDtype,
+        queryInstruction: opts.queryInstruction,
+      });
+      console.log(`Registered: ${model.id}`);
+      console.log(`Config:     ${join(program.opts().dir, "embedding-models.json")}`);
+      console.log(`Next:       pwiki semantic on --use-model ${model.id}`);
+    } catch (error: any) {
+      console.log(`FAIL ${error?.message || String(error)}`);
     }
   });
 
@@ -394,7 +500,8 @@ program
   .option("-m, --model <id>", "Model id", "bge-base-zh-v1.5")
   .action(async (opts: any) => {
     const modelId = opts.model;
-    const model = findModel(modelId) || MODELS[0];
+    const models = engine().listModels();
+    const model = models.find((candidate) => candidate.id === modelId) || models[0];
 
     console.log("=== Pwiki Setup ===");
     console.log("Model: " + model.name + " (" + modelId + ")\n");

@@ -38,6 +38,29 @@ const { entry, content } = engine.readEntry(
 );
 ```
 
+### Dedicated knowledge areas
+
+`WikiEngine` also maintains dedicated Markdown files under
+`<WIKI_HOME>/areas/<areaId>.md`. These files are domain-context entry points, not
+loaded sources: writing one does not update BM25, embeddings, manifests, or run
+an internal query loop.
+
+```typescript
+const area = engine.writeKnowledgeArea(
+  "ami/dlms",
+  "# AMI / DLMS\n\n## Content map\n\n## Special knowledge\n",
+);
+
+console.log(area.id, area.contentHash);
+console.log(engine.readKnowledgeArea("ami/dlms")?.content);
+console.log(engine.listKnowledgeAreas());
+```
+
+The public mutation is complete replacement semantics. Callers should read the
+returned `contentHash` or read the file back after an external write. Area IDs
+are relative, may contain nested segments, and reject absolute paths, parent
+segments, and symlinked directories.
+
 ### Optional Cross-Encoder reranking
 
 `engine.search(query, "hybrid")` can optionally rerank the final global RRF candidates. It is

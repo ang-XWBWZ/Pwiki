@@ -6,7 +6,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { z } from "zod";
-import { WikiEngine, MODELS, setRerankerConfig } from "@llangtop/pwiki-core";
+import { WikiEngine, setRerankerConfig } from "@llangtop/pwiki-core";
 import type { SearchMode, SourceRef } from "@llangtop/pwiki-core";
 
 function defaultDir(): string {
@@ -39,6 +39,7 @@ const SERVER_INSTRUCTIONS = [
   "The optional Cross-Encoder reranker is disabled by default; configure it explicitly with wiki_configure_reranker before hybrid search.",
   "For bounded retrieval, pass source and optional pathPrefix to wiki_search; scoped search never falls back to global data.",
   "Pass the returned sourceId to wiki_read_entry, wiki_read_chunk, or wiki_read_context.",
+  "Use wiki_area_list/wiki_area_read/wiki_area_write for dedicated domain knowledge Markdown files under the Pwiki home; area writes do not refresh indexes or run a query loop.",
   "Use the pwiki://guide/operations and pwiki://guide/tool-reference resources for the full workflow and command reference.",
 ].join(" ");
 
@@ -57,6 +58,7 @@ const OPERATION_GUIDE = `# Pwiki operation guide
 - Use \`wiki_load\` to add a source and \`wiki_unload\` to remove one.
 - Use \`wiki_refresh\` after loading a source or when Markdown files change outside Pwiki.
 - Use \`wiki_create_entry\`, \`wiki_modify_entry\`, \`wiki_rename_entry\`, and \`wiki_move_entry\` only for deliberate content changes. BM25 is updated before these tools return; semantic vectors are queued in the background.
+- Use \`wiki_area_list\` and \`wiki_area_read\` to inspect dedicated domain knowledge files. Use \`wiki_area_write\` to create or replace one; it changes only \`<WIKI_HOME>/areas/<areaId>.md\` and does not add a source, refresh an index, generate embeddings, or run an internal query loop.
 - Write tools only target loaded sources. Source IDs, unique names, and source paths are accepted; rename/move require an explicit source when the relative path is duplicated across sources. Write paths are canonicalized to lower-case \`.md\`.
 
 ## Semantic search and LLM compilation
@@ -83,6 +85,7 @@ const TOOL_REFERENCE = `# Pwiki command reference
 
 - \`wiki_load\`, \`wiki_refresh\`, \`wiki_unload\`: add, update, or remove a source.
 - \`wiki_create_entry\`, \`wiki_modify_entry\`, \`wiki_rename_entry\`, \`wiki_move_entry\`: create or change Markdown entries.
+- \`wiki_area_list\`, \`wiki_area_read\`, \`wiki_area_write\`: maintain dedicated domain knowledge Markdown files outside indexed sources.
 
 ## Semantic and compilation lifecycle
 
@@ -93,7 +96,7 @@ const TOOL_REFERENCE = `# Pwiki command reference
 Read each tool's \`description\` and \`inputSchema\` before use; they contain the exact preconditions and arguments.`;
 
 const server = new McpServer(
-  { name: "pwiki", version: "1.3.7" },
+  { name: "pwiki", version: "1.3.10" },
   { instructions: SERVER_INSTRUCTIONS },
 );
 
@@ -368,6 +371,47 @@ server.tool(
   },
 );
 
+// ═══════════════ Dedicated knowledge areas ═══════════════
+
+server.tool(
+  "wiki_area_list",
+  "List dedicated domain knowledge Markdown files under the Pwiki home. Call this before selecting an areaId. This is read-only and does not search, refresh, or run an internal query loop.",
+  {},
+  async () => text(JSON.stringify(engine.listKnowledgeAreas(), null, 2)),
+);
+
+server.tool(
+  "wiki_area_read",
+  "Read one dedicated domain knowledge Markdown file by areaId. Use the returned content as an explicit context/instruction source for an external workflow; this tool does not start an internal agent or query loop. Next, if the content needs maintenance, call wiki_area_write with the complete replacement.",
+  {
+    areaId: z.string().min(1).describe("Logical area ID, for example ami/dlms; resolved only inside <WIKI_HOME>/areas"),
+  },
+  async ({ areaId }) => {
+    try {
+      const area = engine.readKnowledgeArea(areaId);
+      return text(area ? JSON.stringify(area, null, 2) : `Knowledge area not found: ${areaId}`);
+    } catch (error) {
+      return text(`Knowledge area read failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  },
+);
+
+server.tool(
+  "wiki_area_write",
+  "Create or replace one dedicated domain knowledge Markdown file. This writes only <WIKI_HOME>/areas/<areaId>.md; it does not add a source, update BM25, generate embeddings, refresh, or run an internal query loop. Next, call wiki_area_read to verify the persisted content.",
+  {
+    areaId: z.string().min(1).describe("Logical area ID, for example ami/dlms; parent and absolute paths are rejected"),
+    content: z.string().describe("Complete UTF-8 Markdown content; replacement semantics"),
+  },
+  async ({ areaId, content }) => {
+    try {
+      return text(JSON.stringify(engine.writeKnowledgeArea(areaId, content), null, 2));
+    } catch (error) {
+      return text(`Knowledge area write failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  },
+);
+
 // ═══════════════ Semantic ═══════════════
 
 server.tool(
@@ -381,6 +425,46 @@ server.tool(
     if (!enabled) { engine.disableSemantic(); return text("Semantic search OFF."); }
     const result = await engine.enableSemantic(modelId);
     return text(result.msg);
+  },
+);
+
+server.tool(
+  "wiki_register_model",
+  "Register a Transformers.js-compatible ONNX embedding model directory that already exists on the Pwiki server. This stores model metadata only; it does not upload, download, select, or rebuild vectors.",
+  {
+    path: z.string().min(1).describe("Absolute or server-local path containing config.json, tokenizer files, and onnx/model*.onnx"),
+    id: z.string().min(1).describe("Stable model id used by wiki_enable_semantic"),
+    name: z.string().min(1).optional().describe("Display name; defaults to id"),
+    dim: z.number().int().positive().describe("Embedding vector dimension"),
+    maxTokens: z.number().int().positive().optional().describe("Maximum input tokens; default 512"),
+    pooling: z.enum(["mean", "last_token"]).optional().describe("Pooling declared by the model; default mean"),
+    dtype: z.enum(["fp32", "fp16", "q4", "q4f16", "q8", "int8", "uint8", "bnb4"]).optional().describe("ONNX filename variant; default fp32"),
+    queryInstruction: z.string().min(1).optional().describe("Optional instruction prepended to retrieval queries only"),
+  },
+  async ({ path, id, name, dim, maxTokens, pooling, dtype, queryInstruction }) => {
+    try {
+      const model = engine.registerEmbeddingModel({
+        path,
+        id,
+        name,
+        dim,
+        maxTokens: maxTokens ?? 512,
+        pooling: pooling ?? "mean",
+        dtype: dtype ?? "fp32",
+        queryInstruction,
+      });
+      return text(JSON.stringify({
+        id: model.id,
+        name: model.name,
+        dim: model.dim,
+        pooling: model.pooling,
+        dtype: model.dtype,
+        local: true,
+        next: `Call wiki_enable_semantic with modelId=${model.id}, then regenerate embeddings.`,
+      }, null, 2));
+    } catch (error) {
+      return text(`Embedding model registration failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
   },
 );
 
@@ -622,13 +706,16 @@ server.tool(
   "List embedding models with dimensions, languages, and token limits. Returns structured JSON array.",
   {},
   async () => {
-    const models = MODELS.map((m: any) => ({
+    const models = engine.listModels().map((m: any) => ({
       id: m.id,
       name: m.name,
       dim: m.dim,
       languages: m.languages,
       maxTokens: m.maxTokens,
       int8Size: m.int8Size,
+      pooling: m.pooling || "mean",
+      dtype: m.dtype || "q8",
+      local: !!m.localPath,
     }));
     return text(JSON.stringify(models, null, 2));
   },

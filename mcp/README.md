@@ -25,7 +25,7 @@ npm i -g @llangtop/pwiki-mcp
 }
 ```
 
-## 工具（22 个）
+## 工具（25 个）
 
 ## MCP 发现与操作说明
 
@@ -34,7 +34,7 @@ npm i -g @llangtop/pwiki-mcp
 | 类型 | 名称 | 用途 |
 |------|------|------|
 | Resource | `pwiki://guide/operations` | 安全配置、检索、维护、语义搜索、精排与编译流程 |
-| Resource | `pwiki://guide/tool-reference` | 按用途分组的 22 个 MCP 工具清单 |
+| Resource | `pwiki://guide/tool-reference` | 按用途分组的 25 个 MCP 工具清单 |
 | Prompt | `pwiki-search-workflow` | 带 `query` 参数的检索工作流模板 |
 | Prompt | `pwiki-maintenance-workflow` | 变更数据源、索引或条目前的维护流程模板 |
 
@@ -48,12 +48,20 @@ npm i -g @llangtop/pwiki-mcp
 | `wiki_read_entry` | 按相对路径读全文；建议传入搜索结果的 `sourceId` |
 | `wiki_read_chunk` | 按搜索结果中的 chunk 索引读取片段 |
 | `wiki_read_context` | 读取片段及其前后上下文 |
+| `wiki_area_list` | 列出专属领域知识 Markdown 文件 |
+| `wiki_area_read` | 读取专属领域知识文件 |
+| `wiki_area_write` | 创建或完整替换专属领域知识文件 |
 
 `wiki_status` 会列出稳定的 source ID。设置 `source` 后，Pwiki 只读取该
 物理分片；设置 `pathPrefix` 后，在关键词评分和向量相似度计算前排除路径外
 内容。限定检索没有结果时不会回退到全局数据。读取搜索结果时应把返回的
 `sourceId` 继续传给 `wiki_read_entry`、`wiki_read_chunk` 或
 `wiki_read_context`。
+
+领域知识文件位于服务端 `<WIKI_HOME>/areas/<areaId>.md`，不属于 source，也不会触发
+索引、向量或内部查询 Loop。`wiki_area_write` 是完整替换语义；写入后使用
+`wiki_area_read` 回读并校验 `contentHash`。外部 Agent 可以把回读内容作为自己的
+上下文或行为指令来源，再按正常 Pwiki 工具流程进行检索。
 
 写入工具也只作用于已加载的数据源。`wiki_create_entry`、`wiki_modify_entry`
 接受 source ID、唯一 source 名称或 source 路径；`wiki_rename_entry` 和

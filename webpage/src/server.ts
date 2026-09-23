@@ -97,7 +97,7 @@ function serveAsset(pathname: string, assetRoot: string, response: import("node:
   catch { sendText(response, 404, "Not found"); return; }
   if (!stat.isFile()) { sendText(response, 404, "Not found"); return; }
   const extension = extname(target).toLowerCase();
-  const developmentAsset = extension === ".js" || extension === ".css" || extension === ".html";
+  const developmentAsset = extension === ".js" || extension === ".css" || extension === ".html" || extension === ".webmanifest";
   response.writeHead(200, {
     "Content-Type": contentType(extname(target)),
     "Cache-Control": developmentAsset ? "no-store" : "public, max-age=3600",
@@ -112,7 +112,9 @@ function contentType(extension: string): string {
     case ".css": return "text/css; charset=utf-8";
     case ".js": return "text/javascript; charset=utf-8";
     case ".json": return "application/json; charset=utf-8";
+    case ".webmanifest": return "application/manifest+json; charset=utf-8";
     case ".svg": return "image/svg+xml";
+    case ".png": return "image/png";
     default: return "application/octet-stream";
   }
 }

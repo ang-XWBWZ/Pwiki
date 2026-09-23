@@ -32,9 +32,16 @@ pwiki read <路径>                  # 读全文
 pwiki read <路径> --source <ID>    # 精确读取指定源内的同名路径
 pwiki create <源> <文件>.md -t "标题" --tags "a,b"
 
+# 领域知识文件（位于 <WIKI_HOME>/areas，不参与 source 索引）
+pwiki area list
+pwiki area read <areaId>
+pwiki area write <areaId> --file <UTF-8 Markdown 文件>
+pwiki area write <areaId> --content "# 领域知识"
+
 # 模型
 pwiki models                       # 列表
 pwiki model-download -m bge-m3     # 下载
+pwiki model-register ~/.pwiki/models/qwen3-local --id qwen3-local-q8 --dim 1024 --max-tokens 8192 --pooling last_token --dtype q8
 pwiki semantic on / off            # 开关
 
 # LLM 编译（提升搜索质量，需 API Key）
@@ -58,3 +65,7 @@ pwiki info                         # status 的便捷别名
 | `LLM_API_KEY` | LLM API Key |
 | `LLM_API_BASE` | 自定义 API 地址 |
 | `LLM_MODEL` | 自定义模型（默认 `deepseek-chat`） |
+
+领域知识文件使用 `areaId` 定位，例如 `ami/dlms` 对应
+`<WIKI_HOME>/areas/ami/dlms.md`。`area write` 是完整替换，不会自动 refresh、生成
+embedding 或运行内部查询 Loop；外部 Agent 可以先用 `area read` 读取，再决定如何注入。

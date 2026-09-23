@@ -8,7 +8,20 @@ import type {
 } from "@llangtop/pwiki-api";
 import { PwikiApiClient } from "./api-client.js";
 
-type ThemeId = "midnight" | "paper" | "ocean" | "forest" | "rose" | "amber";
+type ThemeId =
+  | "midnight"
+  | "paper"
+  | "ocean"
+  | "forest"
+  | "rose"
+  | "amber"
+  | "vscode-modern-dark"
+  | "vscode-modern-light"
+  | "vscode-classic-dark"
+  | "vscode-classic-light"
+  | "high-contrast"
+  | "oled"
+  | "modern-black";
 type ViewMode = "preview" | "live" | "source";
 type SidebarMode = "files" | "search";
 
@@ -25,6 +38,13 @@ interface ThemeOption {
   description: string;
   swatch: string;
 }
+
+interface InstallPromptEvent extends Event {
+  prompt(): Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
+}
+
+type SidebarResizeKind = "file" | "outline";
 
 type WindowKind = "entry" | "workspace";
 
@@ -63,6 +83,13 @@ const themes: ThemeOption[] = [
   { id: "forest", label: "松林绿", description: "深色 · 松石", swatch: "#78c59a" },
   { id: "rose", label: "玫瑰粉", description: "深色 · 柔粉", swatch: "#ef91ae" },
   { id: "amber", label: "琥珀橙", description: "深色 · 金橙", swatch: "#e6ad68" },
+  { id: "vscode-modern-dark", label: "VSCode 现代黑", description: "编辑器 · 冷灰蓝", swatch: "#3794ff" },
+  { id: "vscode-modern-light", label: "VSCode 现代白", description: "编辑器 · 清爽白", swatch: "#007acc" },
+  { id: "vscode-classic-dark", label: "VSCode 经典黑", description: "经典 · 紫蓝强调", swatch: "#c586c0" },
+  { id: "vscode-classic-light", label: "VSCode 经典白", description: "经典 · 蓝色强调", swatch: "#005fb8" },
+  { id: "high-contrast", label: "高对比度", description: "黑底 · 强边界", swatch: "#ffff00" },
+  { id: "oled", label: "OLED 优化", description: "纯黑 · 节能显示", swatch: "#00b7ff" },
+  { id: "modern-black", label: "现代黑色", description: "深黑 · 柔和层次", swatch: "#8ab4f8" },
 ];
 
 const client = new PwikiApiClient();
@@ -70,6 +97,10 @@ const SEARCH_HISTORY_KEY = "pwiki-search-history";
 const SEARCH_HISTORY_LIMIT = 8;
 const RECENTLY_CLOSED_KEY = "pwiki-recently-closed";
 const RECENTLY_CLOSED_LIMIT = 8;
+const FILE_SIDEBAR_WIDTH_KEY = "pwiki-file-sidebar-width";
+const OUTLINE_WIDTH_KEY = "pwiki-outline-width";
+const DEFAULT_FILE_SIDEBAR_WIDTH = 248;
+const DEFAULT_OUTLINE_WIDTH = 230;
 const el = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const elements = {
   mobileSidebarButton: el<HTMLButtonElement>("mobile-sidebar-button"),
@@ -85,8 +116,11 @@ const elements = {
   themeButton: el<HTMLButtonElement>("theme-button"),
   themePopover: el<HTMLElement>("theme-popover"),
   themeOptions: el<HTMLElement>("theme-options"),
+  settingsInstallButton: el<HTMLButtonElement>("settings-install-button"),
   statusPill: el<HTMLElement>("status-pill"),
   workspaceGrid: el<HTMLElement>("workspace-grid"),
+  fileSidebarResizer: el<HTMLElement>("file-sidebar-resizer"),
+  outlineSidebarResizer: el<HTMLElement>("outline-sidebar-resizer"),
   sourcePopover: el<HTMLElement>("source-popover"),
   sourceSelect: el<HTMLSelectElement>("source-select"),
   closeSourcePopover: el<HTMLButtonElement>("close-source-popover"),
@@ -170,6 +204,15 @@ const elements = {
   settingsSemanticButton: el<HTMLButtonElement>("settings-semantic-button"),
   settingsModelList: el<HTMLElement>("settings-model-list"),
   settingsModelMessage: el<HTMLElement>("settings-model-message"),
+  settingsModelRegisterForm: el<HTMLFormElement>("settings-model-register-form"),
+  settingsModelPath: el<HTMLInputElement>("settings-model-path"),
+  settingsModelId: el<HTMLInputElement>("settings-model-id"),
+  settingsModelName: el<HTMLInputElement>("settings-model-name"),
+  settingsModelDim: el<HTMLInputElement>("settings-model-dim"),
+  settingsModelMaxTokens: el<HTMLInputElement>("settings-model-max-tokens"),
+  settingsModelPooling: el<HTMLSelectElement>("settings-model-pooling"),
+  settingsModelDtype: el<HTMLSelectElement>("settings-model-dtype"),
+  settingsModelQueryInstruction: el<HTMLInputElement>("settings-model-query-instruction"),
   settingsRerankerToggle: el<HTMLInputElement>("settings-reranker-toggle"),
   settingsRerankerState: el<HTMLElement>("settings-reranker-state"),
   settingsRerankerBadge: el<HTMLElement>("settings-reranker-badge"),
@@ -217,6 +260,8 @@ const state: {
   settingsOpen: boolean;
   fileCollapsed: boolean;
   outlineCollapsed: boolean;
+  fileSidebarWidth: number;
+  outlineWidth: number;
 } = {
   sources: [],
   folders: new Map(),
@@ -243,17 +288,24 @@ const state: {
   settingsOpen: false,
   fileCollapsed: false,
   outlineCollapsed: false,
+  fileSidebarWidth: DEFAULT_FILE_SIDEBAR_WIDTH,
+  outlineWidth: DEFAULT_OUTLINE_WIDTH,
 };
 
 let toastTimer: number | undefined;
 let workspaceWindowSerial = 0;
+let deferredInstallPrompt: InstallPromptEvent | undefined;
+let activeSidebarResize: { kind: SidebarResizeKind; startX: number; startWidth: number } | undefined;
 
 async function boot(): Promise<void> {
+  loadLayoutPreferences();
   applyStoredTheme();
   renderThemeOptions();
   loadSearchHistory();
   loadRecentlyClosed();
   bindEvents();
+  registerServiceWorker();
+  syncInstallControl();
   renderWorkspace();
   await Promise.all([loadStatus(), loadSources()]);
 }
@@ -268,6 +320,7 @@ function bindEvents(): void {
   elements.railFiles.addEventListener("click", () => toggleSidebarMode("files"));
   elements.railSearch.addEventListener("click", () => toggleSidebarMode("search"));
   elements.settingsRerankerToggle.addEventListener("change", () => { void toggleReranker(); });
+  elements.settingsInstallButton.addEventListener("click", () => { void installWebApp(); });
   elements.clearSearchHistoryButton.addEventListener("click", () => clearSearchHistory());
   elements.clearRecentlyClosedButton.addEventListener("click", () => clearRecentlyClosed());
   elements.fileFilter.addEventListener("input", () => {
@@ -303,16 +356,10 @@ function bindEvents(): void {
   elements.entryEditor.addEventListener("input", () => handleDraftInput(elements.entryEditor.value));
   elements.liveEntryEditor.addEventListener("input", () => handleDraftInput(elements.liveEntryEditor.value));
   elements.documentMoreButton.addEventListener("click", () => {
-    if (state.entry) toggleDetails();
-    else notify("打开一篇 Markdown 后可进行文件操作。", true);
+    toggleDetails();
   });
-  elements.toggleOutlineButton.addEventListener("click", () => {
-    state.outlineCollapsed = !state.outlineCollapsed;
-    elements.outlinePane.classList.toggle("collapsed", state.outlineCollapsed);
-    elements.workspaceGrid.classList.toggle("outline-collapsed", state.outlineCollapsed);
-    elements.toggleOutlineButton.textContent = state.outlineCollapsed ? "‹" : "›";
-    elements.toggleOutlineButton.title = state.outlineCollapsed ? "展开大纲" : "收起大纲";
-  });
+  elements.toggleOutlineButton.addEventListener("click", () => toggleOutline());
+  bindSidebarResizers();
   elements.mobileSidebarButton.addEventListener("click", () => {
     elements.fileSidebar.classList.toggle("mobile-open");
   });
@@ -351,6 +398,10 @@ function bindEvents(): void {
   elements.settingsBackButton.addEventListener("click", () => closeSettings());
   elements.settingsRefreshButton.addEventListener("click", () => { void loadSettings(); });
   elements.settingsSemanticButton.addEventListener("click", () => { void toggleSemanticService(); });
+  elements.settingsModelRegisterForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void registerSettingsModel();
+  });
   elements.settingsSourceForm.addEventListener("submit", (event) => {
     event.preventDefault();
     void addSettingsSource();
@@ -402,6 +453,50 @@ function bindEvents(): void {
       renderDetails();
     }
   });
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    deferredInstallPrompt = event as InstallPromptEvent;
+    syncInstallControl();
+  });
+  window.addEventListener("appinstalled", () => {
+    deferredInstallPrompt = undefined;
+    syncInstallControl();
+    notify("pwiki 已安装为 WebApp。");
+  });
+}
+
+function registerServiceWorker(): void {
+  if (!("serviceWorker" in navigator)) return;
+  void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+}
+
+function syncInstallControl(): void {
+  const installed = window.matchMedia("(display-mode: standalone)").matches
+    || Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+  if (installed) {
+    elements.settingsInstallButton.disabled = true;
+    elements.settingsInstallButton.textContent = "已安装 WebApp";
+    elements.settingsInstallButton.title = "pwiki 已作为 WebApp 运行";
+    return;
+  }
+  elements.settingsInstallButton.disabled = !deferredInstallPrompt;
+  elements.settingsInstallButton.textContent = deferredInstallPrompt ? "安装 WebApp" : "Chrome 菜单安装";
+  elements.settingsInstallButton.title = deferredInstallPrompt
+    ? "安装 pwiki WebApp"
+    : "满足条件后可从 Chrome 地址栏或菜单安装";
+}
+
+async function installWebApp(): Promise<void> {
+  if (!deferredInstallPrompt) {
+    notify("请使用 Chrome 地址栏或菜单中的“安装 pwiki”完成安装。", true);
+    return;
+  }
+  const promptEvent = deferredInstallPrompt;
+  deferredInstallPrompt = undefined;
+  syncInstallControl();
+  await promptEvent.prompt();
+  const choice = await promptEvent.userChoice;
+  if (choice.outcome === "accepted") notify("正在安装 pwiki WebApp…");
 }
 
 async function loadStatus(): Promise<void> {
@@ -904,9 +999,72 @@ function setSidebarMode(mode: SidebarMode): void {
 
 function setFileSidebarCollapsed(collapsed: boolean): void {
   state.fileCollapsed = collapsed;
-  elements.fileSidebar.classList.toggle("collapsed", collapsed);
-  elements.workspaceGrid.classList.toggle("file-collapsed", collapsed);
+  applyWorkspaceLayout();
+}
+
+function toggleOutline(): void {
+  state.outlineCollapsed = !state.outlineCollapsed;
+  applyWorkspaceLayout();
+  renderDetails();
+}
+
+function loadLayoutPreferences(): void {
+  state.fileSidebarWidth = readStoredWidth(FILE_SIDEBAR_WIDTH_KEY, DEFAULT_FILE_SIDEBAR_WIDTH, 190, 520);
+  state.outlineWidth = readStoredWidth(OUTLINE_WIDTH_KEY, DEFAULT_OUTLINE_WIDTH, 190, 420);
+}
+
+function readStoredWidth(key: string, fallback: number, minimum: number, maximum: number): number {
+  const value = Number(localStorage.getItem(key));
+  return Number.isFinite(value) ? Math.min(maximum, Math.max(minimum, value)) : fallback;
+}
+
+function applyWorkspaceLayout(): void {
+  elements.workspaceGrid.style.setProperty("--file-sidebar-width", `${state.fileSidebarWidth}px`);
+  elements.workspaceGrid.style.setProperty("--outline-pane-width", `${state.outlineWidth}px`);
+  elements.fileSidebar.classList.toggle("collapsed", state.fileCollapsed);
+  elements.outlinePane.classList.toggle("collapsed", state.outlineCollapsed);
+  elements.workspaceGrid.classList.toggle("file-collapsed", state.fileCollapsed);
+  elements.workspaceGrid.classList.toggle("outline-collapsed", state.outlineCollapsed);
+  elements.toggleOutlineButton.setAttribute("aria-expanded", String(!state.outlineCollapsed));
+  elements.toggleOutlineButton.title = state.outlineCollapsed ? "展开大纲" : "收起大纲";
+  elements.toggleOutlineButton.classList.toggle("active", !state.outlineCollapsed);
   syncSidebarRailState();
+}
+
+function bindSidebarResizers(): void {
+  const startResize = (kind: SidebarResizeKind, event: PointerEvent): void => {
+    if (window.matchMedia("(max-width: 680px)").matches) return;
+    if (kind === "file" && state.fileCollapsed) return;
+    if (kind === "outline" && state.outlineCollapsed) return;
+    activeSidebarResize = {
+      kind,
+      startX: event.clientX,
+      startWidth: kind === "file" ? state.fileSidebarWidth : state.outlineWidth,
+    };
+    document.body.classList.add("resizing-sidebar");
+    event.preventDefault();
+  };
+  elements.fileSidebarResizer.addEventListener("pointerdown", (event) => startResize("file", event));
+  elements.outlineSidebarResizer.addEventListener("pointerdown", (event) => startResize("outline", event));
+  window.addEventListener("pointermove", (event) => {
+    if (!activeSidebarResize) return;
+    const delta = event.clientX - activeSidebarResize.startX;
+    if (activeSidebarResize.kind === "file") {
+      state.fileSidebarWidth = Math.min(520, Math.max(190, activeSidebarResize.startWidth + delta));
+    } else {
+      state.outlineWidth = Math.min(420, Math.max(190, activeSidebarResize.startWidth - delta));
+    }
+    applyWorkspaceLayout();
+  });
+  const stopResize = (): void => {
+    if (!activeSidebarResize) return;
+    localStorage.setItem(FILE_SIDEBAR_WIDTH_KEY, String(Math.round(state.fileSidebarWidth)));
+    localStorage.setItem(OUTLINE_WIDTH_KEY, String(Math.round(state.outlineWidth)));
+    activeSidebarResize = undefined;
+    document.body.classList.remove("resizing-sidebar");
+  };
+  window.addEventListener("pointerup", stopResize);
+  window.addEventListener("pointercancel", stopResize);
 }
 
 function syncSidebarRailState(): void {
@@ -1207,6 +1365,29 @@ async function selectSettingsModel(modelId: string): Promise<void> {
   notify(response.value.message);
 }
 
+async function registerSettingsModel(): Promise<void> {
+  const response = await client.registerModel({
+    path: elements.settingsModelPath.value.trim(),
+    id: elements.settingsModelId.value.trim(),
+    name: elements.settingsModelName.value.trim() || undefined,
+    dim: Number(elements.settingsModelDim.value),
+    maxTokens: Number(elements.settingsModelMaxTokens.value),
+    pooling: elements.settingsModelPooling.value as "mean" | "last_token",
+    dtype: elements.settingsModelDtype.value as "fp32" | "fp16" | "q4" | "q4f16" | "q8" | "int8" | "uint8" | "bnb4",
+    queryInstruction: elements.settingsModelQueryInstruction.value.trim() || undefined,
+  });
+  if (!response.ok) {
+    elements.settingsModelMessage.textContent = response.error.message;
+    notify(response.error.message, true);
+    return;
+  }
+  state.settings = response.value.settings;
+  elements.settingsModelId.value = "";
+  elements.settingsModelName.value = "";
+  renderSettings();
+  notify(response.value.message);
+}
+
 async function toggleSemanticService(): Promise<void> {
   const enabled = state.settings?.repository.semantic ?? state.status?.semantic ?? false;
   if (!enabled && !window.confirm("启用语义服务可能需要初始化本地模型或访问模型仓库，是否继续？")) return;
@@ -1330,9 +1511,12 @@ function renderSettings(): void {
   elements.settingsSemanticBadge.textContent = repository.semantic ? "语义就绪" : "关键词模式";
   elements.settingsSemanticButton.textContent = repository.semantic ? "关闭语义服务" : "启用语义服务";
   elements.settingsSemanticButton.disabled = !settings.sourceManagement;
+  elements.settingsModelRegisterForm
+    .querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>("input, select, button")
+    .forEach((control) => { control.disabled = !settings.sourceManagement; });
   elements.settingsModelList.innerHTML = settings.models.map((model) => `
     <button class="model-option${model.id === settings.currentModelId ? " active" : ""}" type="button" data-model-id="${escapeHtml(model.id)}" ${settings.sourceManagement ? "" : "disabled"}>
-      <span class="model-option-main"><strong>${escapeHtml(model.name)}</strong><small>${escapeHtml(model.id)} · ${model.dim}d · ${model.languages.length} languages</small></span>
+      <span class="model-option-main"><strong>${escapeHtml(model.name)}</strong><small>${escapeHtml(model.id)} · ${model.dim}d · ${escapeHtml(model.pooling ?? "mean")} · ${escapeHtml(model.dtype ?? "legacy")}${model.local ? " · local" : ""}</small></span>
       <span class="model-option-check">${model.id === settings.currentModelId ? "当前" : "选择"}</span>
     </button>`).join("");
   elements.settingsModelMessage.textContent = `当前模型：${settings.currentModelId} · ${repository.modelDim} 维`;
@@ -1496,6 +1680,7 @@ function expandFolderState(path: string): void {
 function renderWorkspace(): void {
   renderTabs();
   setSidebarMode(state.sidebarMode);
+  applyWorkspaceLayout();
   renderSourcePicker();
   renderFileTree();
   renderBreadcrumb();
@@ -1707,6 +1892,8 @@ function applyTheme(theme: ThemeId): void {
   if (!themes.some((option) => option.id === theme)) return;
   document.documentElement.dataset.theme = theme;
   localStorage.setItem("pwiki-theme", theme);
+  const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (themeColor) themeColor.content = getComputedStyle(document.documentElement).getPropertyValue("--surface").trim();
   renderThemeOptions();
 }
 

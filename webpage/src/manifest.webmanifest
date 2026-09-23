@@ -1,0 +1,25 @@
+{
+  "id": "/",
+  "name": "pwiki · Markdown workspace",
+  "short_name": "pwiki",
+  "description": "一个以 Markdown 文件为核心的本地知识库工作区。",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#1e1e1e",
+  "theme_color": "#252526",
+  "icons": [
+    {
+      "src": "/assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

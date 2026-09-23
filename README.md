@@ -62,6 +62,23 @@ Pwiki/
 | `@llangtop/pwiki-api`     | HTTP API Adapter               |
 | `@llangtop/pwiki-webpage` | Web 管理端                        |
 
+## Dedicated knowledge areas
+
+Pwiki also maintains optional domain-context Markdown files under
+`<WIKI_HOME>/areas/<areaId>.md`. They are separate from loaded Markdown sources:
+external callers can create, read, and replace them through the Core API, CLI,
+MCP, or HTTP adapter, while normal source indexing, BM25, embeddings, and the
+query flow remain unchanged.
+
+```text
+pwiki area write ami/dlms --file ./ami-dlms-context.md
+pwiki area read ami/dlms
+```
+
+The area file is a maintained knowledge entry point for an external Agent or
+LLM workflow. Its replacement operation is atomic and limited to the dedicated
+`areas` directory; it does not run an internal Agent Loop.
+
 ---
 
 # Retrieval Pipeline
@@ -249,6 +266,21 @@ Semantic Search 可以单独启停：
 pwiki semantic on
 pwiki semantic off
 ```
+
+用户自行准备的 Transformers.js ONNX 模型可以注册到当前 `WIKI_HOME`：
+
+```bash
+pwiki model-register ~/.pwiki/models/qwen3-local \
+  --id qwen3-local-q8 \
+  --dim 1024 \
+  --max-tokens 8192 \
+  --pooling last_token \
+  --dtype q8 \
+  --query-instruction "Given a search query, retrieve relevant technical knowledge"
+```
+
+注册信息保存在 `<WIKI_HOME>/embedding-models.json`。模型目录必须包含
+`config.json`、tokenizer 配置以及所选 dtype 对应的 `onnx/model_*.onnx`。
 
 ---
 
@@ -1254,17 +1286,20 @@ npm run start -w @llangtop/pwiki-webpage -- --port 4317
 
 ```text
 @llangtop/pwiki-core
+@llangtop/pwiki-api
 @llangtop/pwiki-cli
 @llangtop/pwiki-mcp
+@llangtop/pwiki-webpage
 ```
 
 Linux：
 
 ```bash
-./publish.sh
+./publish.sh 1.3.10
 ```
 
-发布脚本不会自动修改版本号。
+发布脚本不会自动修改版本号，也不会预先执行登录检测。构建和打包检查完成后，
+它会逐个调用 `npm publish`，认证流程由 npm 在实际发布时处理。
 
 发布前需要同步更新对应：
 
@@ -1272,7 +1307,7 @@ Linux：
 package.json
 ```
 
-版本。
+版本；根包、五个 workspace 和 `package-lock.json` 必须保持一致。
 
 ---
 
@@ -1307,4 +1342,3 @@ MCP 让 Agent 使用它。
 HTTP API 让其他软件使用它。
 
 而这些入口最终共享同一个知识核心。
-ps:领域上下文管理正在开发

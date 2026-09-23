@@ -22,15 +22,19 @@ export type {
   ApiEntry,
   ApiFile,
   ApiFilePage,
+  ApiKnowledgeArea,
+  ApiKnowledgeAreaSummary,
   ApiSearchRequest,
   ApiSearchResult,
   ApiSource,
   ApiStatus,
   SourceMutationResult,
+  RegisterEmbeddingModelRequest,
   SelectModelRequest,
   SemanticSettingsRequest,
   RerankerSettingsRequest,
   SettingsMutationResult,
+  WriteKnowledgeAreaRequest,
 } from "./contracts.js";
 
 export * from "./service.js";

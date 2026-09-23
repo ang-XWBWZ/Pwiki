@@ -4,7 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#17191e" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>pwiki · Markdown workspace</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/assets/icon-192.png" type="image/png" />
+    <link rel="apple-touch-icon" href="/assets/icon-192.png" />
     <link rel="stylesheet" href="/styles.css?v=workspace-settings" />
   </head>
   <body>
@@ -44,8 +49,12 @@
       <div class="workspace-grid" id="workspace-grid">
         <nav class="nav-rail" aria-label="工作区工具栏">
           <div class="rail-group">
-            <button class="rail-button active" type="button" title="文件管理" id="rail-files" data-rail="files" aria-controls="file-sidebar" aria-expanded="true" aria-pressed="true">▤</button>
-            <button class="rail-button" type="button" title="搜索" id="rail-search" data-rail="search" aria-controls="file-sidebar" aria-expanded="false" aria-pressed="false">⌕</button>
+            <button class="rail-button active" type="button" title="文件管理" id="rail-files" data-rail="files" aria-controls="file-sidebar" aria-expanded="true" aria-pressed="true">
+              <svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14v15H5zM8 8h8M8 12h8M8 16h5" /></svg>
+            </button>
+            <button class="rail-button" type="button" title="搜索" id="rail-search" data-rail="search" aria-controls="file-sidebar" aria-expanded="false" aria-pressed="false">
+              <svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5" /><path d="m15 15 4.5 4.5" /></svg>
+            </button>
           </div>
           <div class="rail-group rail-bottom">
             <button class="rail-button" type="button" title="刷新索引" id="rail-refresh">↻</button>
@@ -122,6 +131,8 @@
 
         </aside>
 
+        <div class="sidebar-resizer file-sidebar-resizer" id="file-sidebar-resizer" role="separator" aria-label="调整文件侧边栏宽度" aria-orientation="vertical"></div>
+
         <main class="editor-pane">
           <div class="document-toolbar">
             <div class="document-location" id="breadcrumb"><span class="muted">选择左侧 Markdown 文件</span></div>
@@ -131,6 +142,10 @@
               <button class="mode-button" id="source-mode-button" type="button">源码</button>
               <button class="primary-button compact-button hidden" id="save-entry-button" type="button">保存</button>
               <button class="toolbar-more" id="document-more-button" type="button" title="文件操作">•••</button>
+              <button class="outline-toggle-button" id="toggle-outline-button" type="button" title="收起大纲" aria-controls="outline-pane" aria-expanded="true">
+                <svg class="sidebar-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14v15H5zM8 8h8M8 12h8M8 16h5" /></svg>
+                <span class="sr-only">大纲</span>
+              </button>
             </div>
           </div>
 
@@ -204,10 +219,11 @@
           </div>
         </main>
 
+        <div class="sidebar-resizer outline-sidebar-resizer" id="outline-sidebar-resizer" role="separator" aria-label="调整大纲侧边栏宽度" aria-orientation="vertical"></div>
+
         <aside class="outline-pane" id="outline-pane" aria-label="笔记大纲">
           <div class="outline-heading">
             <div><h2>大纲</h2></div>
-            <button class="small-icon-button" id="toggle-outline-button" type="button" title="收起大纲">›</button>
           </div>
           <div class="outline-list" id="outline-list"></div>
           <div class="outline-empty" id="outline-empty">打开笔记后，这里会显示 Markdown 标题层级。</div>
@@ -222,6 +238,7 @@
               <p>管理模型服务、Markdown 数据源，并查看当前仓库的索引状态。</p>
             </div>
             <div class="settings-header-actions">
+              <button class="secondary-button" id="settings-install-button" type="button" disabled>Chrome 菜单安装</button>
               <button class="secondary-button" id="settings-back-button" type="button">返回工作区</button>
               <button class="small-icon-button" id="settings-refresh-button" type="button" title="刷新设置">↻</button>
             </div>
@@ -240,6 +257,25 @@
                 <div class="settings-card-heading"><div><span class="panel-eyebrow">Embedding service</span><h2>模型服务</h2></div><span class="settings-badge" id="settings-semantic-badge">关键词模式</span></div>
                 <p class="settings-help">选择用于语义索引的嵌入模型。切换模型只保存配置；重新打开或刷新索引后生效。</p>
                 <div class="model-list" id="settings-model-list"></div>
+                <details class="model-register-panel">
+                  <summary>注册本地 ONNX 模型</summary>
+                  <form class="model-register-form" id="settings-model-register-form">
+                    <input id="settings-model-path" type="text" placeholder="模型目录，例如 /opt/models/qwen3" required autocomplete="off" spellcheck="false" />
+                    <div class="model-register-row">
+                      <input id="settings-model-id" type="text" placeholder="模型 ID" required autocomplete="off" spellcheck="false" />
+                      <input id="settings-model-name" type="text" placeholder="显示名称（可选）" autocomplete="off" />
+                    </div>
+                    <div class="model-register-row model-register-options">
+                      <input id="settings-model-dim" type="number" min="1" step="1" value="1024" aria-label="向量维度" required />
+                      <input id="settings-model-max-tokens" type="number" min="1" step="1" value="8192" aria-label="最大 Token" required />
+                      <select id="settings-model-pooling" aria-label="Pooling"><option value="mean">mean</option><option value="last_token">last_token</option></select>
+                      <select id="settings-model-dtype" aria-label="Dtype"><option value="q8">q8</option><option value="q4">q4</option><option value="fp32">fp32</option><option value="fp16">fp16</option><option value="q4f16">q4f16</option><option value="int8">int8</option><option value="uint8">uint8</option><option value="bnb4">bnb4</option></select>
+                    </div>
+                    <input id="settings-model-query-instruction" type="text" placeholder="查询指令（可选）" autocomplete="off" />
+                    <button class="secondary-button compact-button" type="submit">注册模型</button>
+                  </form>
+                  <p class="settings-help">目录必须已存在于 Pwiki 服务端；注册不会上传、下载或重建向量。</p>
+                </details>
                 <button class="secondary-button settings-action" id="settings-semantic-button" type="button">启用语义服务</button>
                 <div class="settings-action-note" id="settings-model-message"></div>
               </section>

@@ -17,8 +17,8 @@ bundle，也不应启动 CLI 或 MCP 子进程。
 npm install @llangtop/pwiki-webpage @llangtop/pwiki-api @llangtop/pwiki-core
 ```
 
-发布包只包含构建后的 `dist` 和本说明文件；其中 `dist/index.html` 与 `dist/styles.css`
-由构建流程复制到发布目录。
+发布包只包含构建后的 `dist` 和本说明文件；构建流程会复制页面 HTML/CSS、WebApp
+manifest、Service Worker 和安装图标到 `dist`。
 安装后可直接使用包声明的页面服务命令：
 
 ```bash
@@ -64,7 +64,10 @@ npm run webpage -- --base-path /absolute/path/to/wiki-home --allow-source-manage
 - 右侧 Markdown 大纲和文件属性操作区；
 - 顶部窗口管理：已打开/未打开页面、窗口压缩/堆叠和独立的新建工作区；
 - 新工作区中的最近关闭 Markdown 列表，点击即可恢复，最多保留 8 条浏览器本地记录；
-- 夜幕紫、纸张米白、海湾蓝、松林绿、玫瑰粉、琥珀橙六套配色、响应式布局和快捷键。
+- 夜幕紫、纸张米白、海湾蓝、松林绿、玫瑰粉、琥珀橙，以及 VSCode 现代/经典黑白、高对比度、OLED 优化、现代黑色等配色；
+- 文件栏和大纲栏可拖动调整宽度，文件树支持横向滚动，大纲标题最多显示三行并自动省略；
+- 两侧栏收起后对应网格列为零，不会继续占用 Markdown 展示区或制造中间空白；
+- 页面提供 WebApp manifest、同源 Service Worker 和 Chrome 安装提示，允许在 `localhost` 或 HTTPS 上安装为独立 WebApp。
 
 页面保存、移动、重命名和删除后会重新读取条目、文件树和状态；API 响应保留
 BM25/向量维护的状态边界。编辑器的阅读、预览式编辑和源码模式共享同一份未保存草稿，

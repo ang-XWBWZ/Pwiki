@@ -9,20 +9,33 @@ import type { ModelInfo } from "./model-registry.js";
 
 export interface LocalModelInfo {
   path: string;
-  variant: "fp32" | "int8" | "none";
+  variant: "fp32" | "q4" | "q8" | "none";
   onnxSize: number;
   otherSize: number;
 }
 
 let pipeline: any = null;
-let currentModel: string = getCurrentModel().hfRepo;
+let currentModelId: string = getCurrentModel().id;
 let initPromise: Promise<boolean> | null = null;
 let initError: string | null = null;
 let loadedVariant: string = "unknown";
 
 function localModelDir(): string {
-  const name = currentModel.split("/").pop() || currentModel;
+  const model = getCurrentModel();
+  if (model.localPath) return model.localPath;
+  const repo = model.hfRepo;
+  const name = repo.split("/").pop() || repo;
   return join(modelsDir(), name);
+}
+
+function downloadableModelFileName(model: ModelInfo = getCurrentModel()): string {
+  const names: Record<string, string> = {
+    fp32: "model.onnx", fp16: "model_fp16.onnx",
+    q4: "model_q4.onnx", q4f16: "model_q4f16.onnx",
+    q8: "model_quantized.onnx", int8: "model_int8.onnx",
+    uint8: "model_uint8.onnx", bnb4: "model_bnb4.onnx",
+  };
+  return model.dtype ? names[model.dtype] : "model_quantized.onnx";
 }
 
 function hasLocalModel(): boolean {
@@ -31,6 +44,10 @@ function hasLocalModel(): boolean {
   if (!existsSync(resolve(dir, "config.json"))) return false;
   if (!existsSync(resolve(dir, "onnx"))) return false;
   const onnxDir = resolve(dir, "onnx");
+  const model = getCurrentModel();
+  if (model.dtype) {
+    return existsSync(resolve(onnxDir, downloadableModelFileName(model)));
+  }
   return existsSync(resolve(onnxDir, "model.onnx"))
       || existsSync(resolve(onnxDir, "model_quantized.onnx"));
 }
@@ -39,11 +56,15 @@ export function getLocalModelInfo(): LocalModelInfo | null {
   if (!hasLocalModel()) return null;
   const dir = localModelDir();
   const onnxDir = resolve(dir, "onnx");
+  const model = getCurrentModel();
   const quantFile = resolve(onnxDir, "model_quantized.onnx");
+  const selectedFile = resolve(onnxDir, downloadableModelFileName(model));
   const fullFile = resolve(onnxDir, "model.onnx");
-  let variant: "fp32" | "int8" = "fp32";
-  let onnxFile = fullFile;
-  if (existsSync(quantFile)) { variant = "int8"; onnxFile = quantFile; }
+  let variant: "fp32" | "q4" | "q8";
+  if (model.dtype === "q4" || model.dtype === "q4f16" || model.dtype === "bnb4") variant = "q4";
+  else if (model.dtype) variant = model.dtype === "fp32" || model.dtype === "fp16" ? "fp32" : "q8";
+  else variant = existsSync(quantFile) ? "q8" : "fp32";
+  const onnxFile = model.dtype ? selectedFile : variant === "q8" ? quantFile : fullFile;
   let onnxSize = 0, otherSize = 0;
   try { onnxSize = statSync(onnxFile).size; } catch {}
   for (const f of ["config.json", "tokenizer.json", "tokenizer_config.json"]) {
@@ -61,13 +82,13 @@ function fmtSize(bytes: number): string {
 
 function resolveModelPath(): string {
   if (hasLocalModel()) return localModelDir();
-  return currentModel;
+  return getCurrentModel().hfRepo;
 }
 
 export async function initialize(): Promise<boolean> {
-  const wanted = getCurrentModel().hfRepo;
-  if (currentModel !== wanted) {
-    pipeline = null; initPromise = null; initError = null; currentModel = wanted;
+  const wanted = getCurrentModel().id;
+  if (currentModelId !== wanted) {
+    pipeline = null; initPromise = null; initError = null; currentModelId = wanted;
   }
   if (pipeline) return true;
   if (initPromise) return initPromise;
@@ -80,11 +101,13 @@ export function isAvailable(): boolean { return pipeline !== null; }
 export function downloadModel(modelId?: string): { ok: boolean; msg: string } {
   const m = modelId ? findModel(modelId) : getCurrentModel();
   if (!m) return { ok: false, msg: `Unknown model: ${modelId}` };
+  if (m.localPath) return { ok: true, msg: `Local model is already registered: ${m.localPath}` };
   const dirName = m.hfRepo.split("/").pop()!;
   const targetDir = join(modelsDir(), dirName);
   const onnxDir = join(targetDir, "onnx");
+  const onnxFile = downloadableModelFileName(m);
 
-  if (existsSync(resolve(targetDir, "config.json")) && existsSync(resolve(onnxDir, "model_quantized.onnx"))) {
+  if (existsSync(resolve(targetDir, "config.json")) && existsSync(resolve(onnxDir, onnxFile))) {
     return { ok: true, msg: `Model already exists: ${dirName}` };
   }
 
@@ -95,7 +118,7 @@ export function downloadModel(modelId?: string): { ok: boolean; msg: string } {
       ["config.json", resolve(targetDir, "config.json")],
       ["tokenizer_config.json", resolve(targetDir, "tokenizer_config.json")],
       ["tokenizer.json", resolve(targetDir, "tokenizer.json")],
-      ["onnx/model_quantized.onnx", resolve(onnxDir, "model_quantized.onnx")],
+      [`onnx/${onnxFile}`, resolve(onnxDir, onnxFile)],
     ];
     for (const [rel, out] of files) {
       execSync(`curl -L -f -s -o "${out}" "${baseUrl}/${rel}"`, { timeout: 600_000 });
@@ -108,7 +131,7 @@ export function downloadModel(modelId?: string): { ok: boolean; msg: string } {
 
 export function getInitError(): string | null { return initError; }
 export function getModelName(): string { return getCurrentModel().name; }
-export function getModelRepo(): string { return currentModel; }
+export function getModelRepo(): string { return getCurrentModel().localPath ?? getCurrentModel().hfRepo; }
 
 export function getModelSource(): string {
   if (!pipeline) return "not loaded";
@@ -119,17 +142,25 @@ export function getModelSource(): string {
 
 export function getLoadedVariant(): string { return loadedVariant; }
 
-export async function embed(text: string): Promise<number[]> {
+export async function embed(text: string, kind: "document" | "query" = "document"): Promise<number[]> {
+  const model = getCurrentModel();
+  const input = kind === "query" && model.queryInstruction
+    ? `Instruct: ${model.queryInstruction}\nQuery:${text}`
+    : text;
   const pipe = await ensurePipeline();
-  const result = await pipe(text, { pooling: "mean", normalize: true });
+  const result = await pipe(input, embeddingOptions(model));
   return Array.from(result.data) as number[];
+}
+
+export async function embedQuery(text: string): Promise<number[]> {
+  return embed(text, "query");
 }
 
 export async function embedBatch(texts: string[]): Promise<number[][]> {
   const pipe = await ensurePipeline();
   const results: number[][] = [];
   for (const text of texts) {
-    const result = await pipe(text, { pooling: "mean", normalize: true });
+    const result = await pipe(text, embeddingOptions());
     results.push(Array.from(result.data) as number[]);
   }
   return results;
@@ -153,9 +184,11 @@ async function doInit(): Promise<boolean> {
 
     const modelPath = resolveModelPath();
     const pipelineOpts: any = {};
+    const model = getCurrentModel();
+    if (model.dtype) pipelineOpts.dtype = model.dtype;
     if (isLocal) {
       const onnxDir = resolve(localModelDir(), "onnx");
-      if (!existsSync(resolve(onnxDir, "model.onnx"))
+      if (!model.dtype && !existsSync(resolve(onnxDir, "model.onnx"))
           && existsSync(resolve(onnxDir, "model_quantized.onnx"))) {
         // Transformers.js 将 q8 映射为 model_quantized.onnx。显式设置可避免 CPU
         // 默认 fp32 的警告，也不会把本地 INT8 权重误当作 FP32 文件。
@@ -176,6 +209,10 @@ async function doInit(): Promise<boolean> {
   } finally {
     initPromise = null;
   }
+}
+
+function embeddingOptions(model: ModelInfo = getCurrentModel()): { pooling: "mean" | "last_token"; normalize: true } {
+  return { pooling: model.pooling ?? "mean", normalize: true };
 }
 
 async function ensurePipeline(): Promise<any> {

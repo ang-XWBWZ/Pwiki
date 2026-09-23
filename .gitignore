@@ -12,3 +12,15 @@ mcp-in.json
 mcp-out.txt
 mcp-raw.txt
 test-mcp.json
+
+# Local private state and agent workspace
+.workbuddy/
+.agents/
+.claude/
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key

@@ -52,6 +52,23 @@ export interface ApiEntry {
   truncated: boolean;
 }
 
+export interface ApiKnowledgeAreaSummary {
+  id: string;
+  relPath: string;
+  bytes: number;
+  updatedAt: string;
+}
+
+export interface ApiKnowledgeArea extends ApiKnowledgeAreaSummary {
+  content: string;
+  contentHash: string;
+  truncated: boolean;
+}
+
+export interface WriteKnowledgeAreaRequest {
+  content: string;
+}
+
 export interface ApiSearchRequest {
   query: string;
   mode?: SearchMode;
@@ -181,13 +198,16 @@ export interface ApiReranker {
 export interface ApiModel {
   id: string;
   name: string;
-  hfRepo: string;
+  hfRepo?: string;
   dim: number;
   description: string;
   languages: string[];
   maxTokens: number;
   int8Size: number;
   fp32Size: number;
+  dtype?: string;
+  pooling?: string;
+  local?: boolean;
 }
 
 export interface ApiLlmService {
@@ -219,10 +239,22 @@ export interface ApiSettings {
   currentModelId: string;
   llm: ApiLlmService;
   sourceManagement: boolean;
+  knowledgeAreaManagement: boolean;
 }
 
 export interface SelectModelRequest {
   modelId: string;
+}
+
+export interface RegisterEmbeddingModelRequest {
+  id: string;
+  name?: string;
+  path: string;
+  dim: number;
+  maxTokens?: number;
+  pooling?: "mean" | "last_token";
+  dtype?: "fp32" | "fp16" | "q4" | "q4f16" | "q8" | "int8" | "uint8" | "bnb4";
+  queryInstruction?: string;
 }
 
 export interface SemanticSettingsRequest {

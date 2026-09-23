@@ -52,6 +52,10 @@ export function configFile(): string {
   return join(wikiHome(), "config.json");
 }
 
+export function embeddingModelsFile(): string {
+  return join(wikiHome(), "embedding-models.json");
+}
+
 export function indexFile(): string {
   return join(wikiHome(), "index.json");
 }
@@ -89,6 +93,13 @@ export function manifestFile(sourceId?: string): string {
 
 export function compiledDir(): string {
   const d = join(wikiHome(), "compiled");
+  mkdirSync(d, { recursive: true });
+  return d;
+}
+
+/** 领域知识入口文件目录；不属于任何 source，不参与索引和向量维护。 */
+export function knowledgeAreasDir(): string {
+  const d = join(wikiHome(), "areas");
   mkdirSync(d, { recursive: true });
   return d;
 }
@@ -140,6 +151,8 @@ function notifyBeforeHomeChange(nextHome: string): void {
 }
 
 function ensureDirs(): void {
+  // Knowledge areas are optional and are created lazily by the area manager.
+  // Do not make ordinary Pwiki startup depend on a writable area directory.
   for (const d of [wikiHome(), sourcesDir(), compiledDir(), modelsDir(), cacheDir()]) {
     if (!existsSync(d)) mkdirSync(d, { recursive: true });
   }

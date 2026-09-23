@@ -14,6 +14,7 @@ import type {
   ModifyEntryRequest,
   MoveEntryRequest,
   RefreshRequest,
+  RegisterEmbeddingModelRequest,
   RerankerSettingsRequest,
   RenameEntryRequest,
   SourceMutationResult,
@@ -105,6 +106,10 @@ export class PwikiApiClient {
 
   selectModel(request: SelectModelRequest): Promise<ApiEnvelope<SettingsMutationResult>> {
     return this.request<SettingsMutationResult>("/settings/model", jsonRequest("PATCH", request));
+  }
+
+  registerModel(request: RegisterEmbeddingModelRequest): Promise<ApiEnvelope<SettingsMutationResult>> {
+    return this.request<SettingsMutationResult>("/models", jsonRequest("POST", request));
   }
 
   setSemantic(request: SemanticSettingsRequest): Promise<ApiEnvelope<SettingsMutationResult>> {
