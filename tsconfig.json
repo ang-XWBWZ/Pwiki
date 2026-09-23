@@ -4,6 +4,7 @@
     { "path": "core" },
     { "path": "cli" },
     { "path": "mcp" },
+    { "path": "pwiki-dsh" },
     { "path": "api" },
     { "path": "webpage" }
   ]

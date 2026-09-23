@@ -1,0 +1,23 @@
+{
+  "extends": "/mnt/data/demo/deepseek-harness/tsconfig.base.client.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types/client",
+    "jsx": "react-jsx",
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "baseUrl": ".",
+    "typeRoots": ["/mnt/data/demo/deepseek-harness/node_modules/.pnpm/@types+react@18.3.31/node_modules/@types", "/mnt/data/demo/deepseek-harness/node_modules/@types"],
+    "types": ["react"],
+    "moduleResolution": "bundler",
+    "allowJs": true,
+    "target": "ES2022",
+    "paths": {
+      "@deepseek-ai/dsh-client-runtime/client": ["/mnt/data/demo/deepseek-harness/packages/client/runtime/lib/types/client/index.d.ts"],
+      "@deepseek-ai/dsh-client-ui-slots": ["/mnt/data/demo/deepseek-harness/packages/client/ui-slots/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-typert-protocol": ["/mnt/data/demo/deepseek-harness/packages/typert/protocol/lib/types/index.d.ts"]
+    }
+  },
+  "include": ["src/client/**/*.ts", "src/client/**/*.tsx", "src/client.ts", "src/types.ts"],
+  "references": []
+}

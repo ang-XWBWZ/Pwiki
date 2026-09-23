@@ -159,6 +159,7 @@ export interface SearchHit {
   title: string;
   tags: string[];
   snippet: string;
+  matches?: SearchMatchEvidence[];
   score: number;
   summary?: string;
   semanticScore?: number;
@@ -174,6 +175,18 @@ export interface SearchHit {
   originalRank?: number;
 }
 
+/** Search evidence keeps its own provenance and location when modes are fused. */
+export interface SearchMatchEvidence {
+  kind: "keyword" | "semantic" | "summary";
+  excerpt: string;
+  chunkIndex?: number;
+  chunkHeading?: string;
+  headingPath?: string[];
+  startLine?: number;
+  endLine?: number;
+  matchLine?: number;
+}
+
 /** 搜索候选（内部使用，未经展示阈值过滤） */
 export interface SearchCandidate {
   sourceId?: string;
@@ -185,6 +198,7 @@ export interface SearchCandidate {
   chunkIndex?: number;
   chunkHeading?: string;
   snippet?: string;
+  matches?: SearchMatchEvidence[];
   semanticScore?: number;
   headingPath?: string[];
   startLine?: number;

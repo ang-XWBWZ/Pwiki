@@ -92,12 +92,24 @@ export interface ApiSearchResult {
   };
 }
 
+export interface ApiSearchEvidence {
+  kind: "keyword" | "semantic" | "summary";
+  excerpt: string;
+  chunkIndex?: number;
+  chunkHeading?: string;
+  headingPath?: string[];
+  startLine?: number;
+  endLine?: number;
+  matchLine?: number;
+}
+
 export interface ApiSearchHit {
   sourceId: string;
   relPath: string;
   title: string;
   tags: string[];
   snippet: string;
+  matches?: ApiSearchEvidence[];
   score: number;
   summary?: string;
   semanticScore?: number;

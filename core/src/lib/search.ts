@@ -22,6 +22,7 @@ import type {
   FileEntry,
   SearchHit,
   SearchCandidate,
+  SearchMatchEvidence,
   SearchShardScope,
 } from "./types.js";
 
@@ -36,41 +37,50 @@ const TAG_WEIGHT = 3;
 /** 上下文摘取最大行长度 */
 const MAX_LINE_LEN = 100;
 
-/**
- * 从文档内容中摘取包含查询 token 的上下文行
- */
-function bm25Snippet(content: string, queryTokens: string[], maxLen = MAX_LINE_LEN): string {
-  const lower = content.toLowerCase();
+/** Build the three-line keyword preview around one matching line. */
+function bm25Snippet(content: string, queryTokens: string[], maxLen = MAX_LINE_LEN): SearchMatchEvidence | undefined {
   const lines = content.split("\n");
-  const parts: string[] = [];
-
-  // 找到第一个命中任意 query token 的行
-  for (let li = 0; li < lines.length; li++) {
-    const lineLower = lines[li].toLowerCase();
-    const matched = queryTokens.some(tok => lineLower.includes(tok));
-    if (!matched) continue;
-
-    const prev = li > 0 ? `L${li}: ${lines[li - 1].trim().slice(0, maxLen)}` : null;
-    const curr = `L${li + 1}: ${lines[li].trim().slice(0, maxLen)}`;
-    const next = li < lines.length - 1 ? `L${li + 2}: ${lines[li + 1].trim().slice(0, maxLen)}` : null;
-
-    if (prev && !parts.includes(prev)) parts.push(prev);
-    if (!parts.includes(curr)) parts.push(curr);
-    if (next && !parts.includes(next)) parts.push(next);
-    if (parts.length >= 5) break; // 最多 5 行上下文
-    li++; // 跳过 next 行，避免重复命中
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    const lineLower = lines[lineIndex].toLowerCase();
+    if (!queryTokens.some(token => lineLower.includes(token))) continue;
+    return keywordEvidenceAt(lines, lineIndex, maxLen);
   }
+  return undefined;
+}
 
-  return parts.join("\n");
+function keywordEvidenceAt(lines: string[], matchIndex: number, maxLen = MAX_LINE_LEN): SearchMatchEvidence {
+  const startIndex = Math.max(0, matchIndex - 1);
+  const endIndex = Math.min(lines.length - 1, matchIndex + 1);
+  const excerpt = lines.slice(startIndex, endIndex + 1).map((line, offset) => {
+    const lineNumber = startIndex + offset + 1;
+    return `L${lineNumber}: ${line.trim().slice(0, maxLen)}`;
+  }).join("\n");
+  return {
+    kind: "keyword",
+    excerpt,
+    startLine: startIndex + 1,
+    endLine: endIndex + 1,
+    matchLine: matchIndex + 1,
+  };
 }
 
 /** 获取文档内容（缓存优先，磁盘 fallback） */
 function getDocContent(entry: FileEntry): string | null {
   let content = getContent(entry.relPath, entry.sourceDir);
-  if (content) return content;
+  if (content !== undefined) return content;
   const fullPath = resolve(entry.sourceDir, entry.relPath);
   if (!existsSync(fullPath)) return null;
   try { return readFileSync(fullPath, "utf-8"); } catch { return null; }
+}
+
+/** Read one indexed semantic chunk using the same source line range as its locator. */
+export function getChunkContent(entry: FileEntry, startLine?: number, endLine?: number): string {
+  if (!Number.isInteger(startLine) || !Number.isInteger(endLine) || startLine! < 1 || endLine! < startLine!) return "";
+  const content = getDocContent(entry);
+  if (content === null) return "";
+  const lines = content.split("\n");
+  if (startLine! > lines.length) return "";
+  return lines.slice(startLine! - 1, Math.min(endLine!, lines.length)).join("\n").trim();
 }
 
 /**
@@ -112,13 +122,13 @@ function keywordSearchIndex(
   return raw.map(r => {
     const entry = entries[r.relPath];
     if (!entry) return null;
-    let snippet = "";
     const rawContent = getDocContent(entry);
-    if (rawContent) snippet = bm25Snippet(rawContent, queryTokens);
+    const evidence = rawContent === null ? undefined : bm25Snippet(rawContent, queryTokens);
     return {
       sourceId: scope?.sourceId,
       relPath: r.relPath, sourceDir: entry.sourceDir,
-      title: entry.title, tags: entry.tags, snippet, score: r.score,
+      title: entry.title, tags: entry.tags,
+      snippet: evidence?.excerpt ?? "", matches: evidence ? [evidence] : [], score: r.score,
       keywordEvidence: r.keywordEvidence,
     };
   }).filter(Boolean) as SearchHit[];
@@ -143,30 +153,21 @@ function keywordSearchBm25(
     const tagsLower = entry.tags.map(t => t.toLowerCase());
     for (const tok of queryTokens) {
       if (titleLower.includes(tok)) score += TITLE_WEIGHT;
-      if (relPath.toLowerCase().includes(tok)) score += PATH_WEIGHT / queryTokens.length; // 拆分权重
+      if (relPath.toLowerCase().includes(tok)) score += PATH_WEIGHT / queryTokens.length;
       if (tagsLower.some(t => t.includes(tok))) score += TAG_WEIGHT;
     }
 
-    // 正文 BM25 评分
-    const docTokens = getDocTokens(entry);  // 含路径前缀，与 stats 构建对齐
-    if (docTokens) {
-      const bm = bm25Score(queryTokens, docTokens, stats);
-      score += bm * BM25_SCALE;
-    }
-
+    const docTokens = getDocTokens(entry);
+    if (docTokens) score += bm25Score(queryTokens, docTokens, stats) * BM25_SCALE;
     if (score <= 0) continue;
 
-    // 摘取上下文
-    let snippet = "";
     const rawContent = getDocContent(entry);
-    if (rawContent) {
-      snippet = bm25Snippet(rawContent, queryTokens);
-    }
-
+    const evidence = rawContent === null ? undefined : bm25Snippet(rawContent, queryTokens);
     hits.push({
       relPath: entry.relPath, sourceDir: entry.sourceDir,
       title: entry.title, tags: entry.tags,
-      snippet, score: Math.round(score),
+      snippet: evidence?.excerpt ?? "", matches: evidence ? [evidence] : [],
+      score: Math.round(score),
     });
   }
 
@@ -187,28 +188,21 @@ function keywordSearchLegacy(
   for (const [relPath, entry] of Object.entries(entries)) {
     if (scope && !pathMatchesPrefix(relPath, scope.pathPrefix)) continue;
     let score = 0;
-    const parts: string[] = [];
+    let evidence: SearchMatchEvidence | undefined;
 
     if (entry.title.toLowerCase().includes(q)) score += 10;
     if (relPath.toLowerCase().includes(q)) score += 5;
     if (entry.tags.some(t => t.toLowerCase().includes(q))) score += 3;
 
-    let content = getContent(relPath, entry.sourceDir);
-    if (!content) {
-      const fullPath = resolve(entry.sourceDir, relPath);
-      if (existsSync(fullPath)) {
-        try { content = readFileSync(fullPath, "utf-8"); } catch { /* skip */ }
-      }
-    }
+    const content = getDocContent(entry);
     if (content) {
       const lower = content.toLowerCase();
       let count = 0, p = lower.indexOf(q);
       while (p >= 0 && count < 5) {
         count++;
-        if (count === 1) score += 1;
-        const ctx = legacyContext(content, query);
-        if (ctx && !parts.some(pp => pp.includes(ctx.slice(0, 30)))) {
-          parts.push(ctx);
+        if (count === 1) {
+          score += 1;
+          evidence = legacyContext(content, query);
         }
         p = lower.indexOf(q, p + 1);
       }
@@ -220,7 +214,7 @@ function keywordSearchLegacy(
         sourceId: scope?.sourceId,
         relPath: entry.relPath, sourceDir: entry.sourceDir,
         title: entry.title, tags: entry.tags,
-        snippet: parts.join("\n"), score,
+        snippet: evidence?.excerpt ?? "", matches: evidence ? [evidence] : [], score,
       });
     }
   }
@@ -228,22 +222,11 @@ function keywordSearchLegacy(
   return hits.sort((a, b) => b.score - a.score);
 }
 
-function legacyContext(content: string, query: string, maxLen = 100): string {
-  const lower = content.toLowerCase();
-  const q = query.toLowerCase();
-  const pos = lower.indexOf(q);
-  if (pos < 0) return "";
-  const before = content.slice(0, pos);
-  const lineNum = before.split("\n").length;
-  const lines = content.split("\n");
-  const prev = lineNum > 1 ? lines[lineNum - 2].trim() : "";
-  const curr = lines[lineNum - 1].trim();
-  const next = lineNum < lines.length ? lines[lineNum].trim() : "";
-  const parts: string[] = [];
-  if (prev) parts.push(`L${lineNum - 1}: ${prev.slice(0, maxLen)}`);
-  parts.push(`L${lineNum}: ${curr.slice(0, maxLen)}`);
-  if (next) parts.push(`L${lineNum + 1}: ${next.slice(0, maxLen)}`);
-  return parts.join("\n");
+function legacyContext(content: string, query: string, maxLen = 100): SearchMatchEvidence | undefined {
+  const pos = content.toLowerCase().indexOf(query.toLowerCase());
+  if (pos < 0) return undefined;
+  const lineIndex = content.slice(0, pos).split("\n").length - 1;
+  return keywordEvidenceAt(content.split("\n"), lineIndex, maxLen);
 }
 
 export const search = keywordSearch;
@@ -281,16 +264,24 @@ export function keywordCandidates(
       opts.topK ?? 200,
       scope ? (relPath) => pathMatchesPrefix(relPath, scope.pathPrefix) : undefined,
     );
+    const queryTokens = tokenize(query);
     return raw
       .filter(r => entries[r.relPath] !== undefined) // 过滤 stale BM25 候选
-      .map(r => ({
-        sourceId: scope?.sourceId,
-        relPath: r.relPath,
-        title: entries[r.relPath]?.title ?? "",
-        score: r.score,
-        source: "keyword" as const,
-        keywordEvidence: r.keywordEvidence,
-      }));
+      .map(r => {
+        const entry = entries[r.relPath]!;
+        const content = getDocContent(entry);
+        const evidence = content === null ? undefined : bm25Snippet(content, queryTokens);
+        return {
+          sourceId: scope?.sourceId,
+          relPath: r.relPath,
+          title: entry.title,
+          score: r.score,
+          source: "keyword" as const,
+          keywordEvidence: r.keywordEvidence,
+          snippet: evidence?.excerpt ?? "",
+          matches: evidence ? [evidence] : [],
+        };
+      });
   }
   if (scope) {
     const candidates = keywordSearchLegacy(query, entries, scope).map((hit) => ({
@@ -300,6 +291,7 @@ export function keywordCandidates(
       score: hit.score,
       source: "keyword" as const,
       snippet: hit.snippet,
+      matches: hit.matches,
     }));
     return opts.topK ? candidates.slice(0, opts.topK) : candidates;
   }
@@ -328,7 +320,13 @@ export function keywordCandidates(
 
     if (score <= 0) continue;
 
-    candidates.push({ relPath, title: entry.title, score: Math.round(score), source: "keyword" });
+    const content = getDocContent(entry);
+    const evidence = content === null ? undefined : bm25Snippet(content, queryTokens);
+    candidates.push({
+      relPath, title: entry.title, score: Math.round(score), source: "keyword",
+      snippet: evidence?.excerpt ?? "",
+      matches: evidence ? [evidence] : [],
+    });
   }
 
   candidates.sort((a, b) => b.score - a.score);

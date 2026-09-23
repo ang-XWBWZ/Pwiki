@@ -1,0 +1,10 @@
+# Optional DSH Web overlay. Apply this patch to the web profile after the
+# @llangtop/pwiki-dsh package is installed in the DSH workspace.
+- insert:
+    - id: pwiki-dsh
+      name: '@llangtop/pwiki-dsh'
+      config:
+        basePath: !!js dshHomePath('pwiki')
+        backgroundEmbeddings: true
+        maxResults: 20
+        maxContentChars: 40000

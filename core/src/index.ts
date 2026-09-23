@@ -19,7 +19,7 @@ export type { ModelInfo, RegisterLocalModelInput, EmbeddingDtype, EmbeddingPooli
 
 // Types
 export type {
-  SearchMode, SearchHit, SearchScope, SourceRef, FileEntry, ChunkInfo, ChunkReadResult, ChunkContextResult,
+  SearchMode, SearchHit, SearchMatchEvidence, SearchScope, SourceRef, FileEntry, ChunkInfo, ChunkReadResult, ChunkContextResult,
   RawChunk, CompiledChunk, FileSegment, FileLLMData,
   CompiledFileRecord, EmbeddingData, WikiStatus,
   KeywordEvidence, KeywordTermEvidence,

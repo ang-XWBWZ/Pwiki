@@ -1,6 +1,7 @@
 import type {
   ApiEntry,
   ApiFile,
+  ApiSearchEvidence,
   ApiSearchResult,
   ApiSettings,
   ApiSource,
@@ -785,19 +786,46 @@ function renderSearchResults(result: ApiSearchResult, focus = false): void {
     if (focus) window.setTimeout(() => elements.searchInput.focus(), 0);
     return;
   }
-  elements.searchResultList.innerHTML = result.results.map((hit) => `
-    <button class="search-result" type="button" data-search-source="${escapeHtml(hit.sourceId)}" data-search-path="${escapeHtml(hit.relPath)}">
-      <span class="search-result-title">${escapeHtml(hit.title)}</span>
-      <span class="search-result-path">${escapeHtml(hit.sourceId)} / ${escapeHtml(hit.relPath)}</span>
-      <span class="search-result-snippet">${escapeHtml(hit.snippet || hit.summary || "无摘要")}</span>
-      <span class="search-result-score">${formatScore(hit.score)}</span>
-    </button>`).join("");
+  elements.searchResultList.innerHTML = result.results.map((hit) => {
+    const evidence = hit.matches?.length
+      ? hit.matches.map(renderSearchEvidence).join("")
+      : `<pre class="search-result-excerpt">${escapeHtml(hit.snippet || hit.summary || "无摘要")}</pre>`;
+    return `
+      <article class="search-result">
+        <button class="search-result-open" type="button" data-search-source="${escapeHtml(hit.sourceId)}" data-search-path="${escapeHtml(hit.relPath)}">
+          <span class="search-result-title">${escapeHtml(hit.title)}</span>
+          <span class="search-result-path">${escapeHtml(hit.sourceId)} / ${escapeHtml(hit.relPath)}</span>
+          <span class="search-result-score">${formatScore(hit.score)}</span>
+        </button>
+        <div class="search-result-evidence-list">${evidence}</div>
+      </article>`;
+  }).join("");
   elements.searchResultList.querySelectorAll<HTMLButtonElement>("[data-search-path]").forEach((button) => {
     button.addEventListener("click", () => {
       void openEntry(button.dataset.searchPath ?? "", button.dataset.searchSource);
     });
   });
   if (focus) window.setTimeout(() => elements.searchInput.focus(), 0);
+}
+
+function renderSearchEvidence(evidence: ApiSearchEvidence): string {
+  const label = evidence.kind === "keyword"
+    ? "关键词命中"
+    : evidence.kind === "semantic"
+      ? "语义块"
+      : "语义摘要";
+  const location: string[] = [];
+  if (evidence.chunkIndex !== undefined) location.push(`chunk ${evidence.chunkIndex}`);
+  if (evidence.headingPath?.length) location.push(evidence.headingPath.join(" › "));
+  else if (evidence.chunkHeading) location.push(evidence.chunkHeading);
+  if (evidence.matchLine !== undefined) location.push(`命中 L${evidence.matchLine}`);
+  if (evidence.startLine !== undefined && evidence.endLine !== undefined) {
+    location.push(`L${evidence.startLine}–L${evidence.endLine}`);
+  }
+  return `<section class="search-result-evidence">
+    <div class="search-result-evidence-heading"><strong>${label}</strong>${location.length ? `<span>${escapeHtml(location.join(" · "))}</span>` : ""}</div>
+    <pre class="search-result-excerpt">${escapeHtml(evidence.excerpt)}</pre>
+  </section>`;
 }
 
 function loadSearchHistory(): void {

@@ -189,7 +189,7 @@ server.tool(
     page: z.number().int().min(1).optional()
       .describe("Page number (1-based, 10 per page)"),
     fullContent: z.boolean().optional()
-      .describe("Include full content (5 per page)"),
+      .describe("Include complete matched semantic-block text (5 results per page); keyword results keep the matched line and its adjacent lines"),
   },
   async ({ query, mode, source, pathPrefix, page, fullContent }) => {
     let hits;
@@ -210,10 +210,34 @@ server.tool(
 
     const lines = pageHits.map((h: any, i: number) => {
       const tags = h.tags.length ? ` [${h.tags.join(", ")}]` : "";
-      const snippet = h.snippet ? `\n  ${h.snippet.replace(/\n/g, "\n  ")}` : "";
-      // chunk 定位信息
+      const matches = Array.isArray(h.matches) ? h.matches : [];
+      const evidenceText = matches.map((match: any) => {
+        const label = match.kind === "keyword"
+          ? "关键词命中"
+          : match.kind === "semantic"
+            ? "语义块"
+            : "语义摘要";
+        const location: string[] = [];
+        if (match.chunkIndex !== undefined) location.push(`chunk ${match.chunkIndex}`);
+        if (match.headingPath?.length) location.push(match.headingPath.join(" > "));
+        else if (match.chunkHeading) location.push(match.chunkHeading);
+        if (match.startLine !== undefined && match.endLine !== undefined) {
+          location.push(`lines ${match.startLine}-${match.endLine}`);
+        }
+        if (match.matchLine !== undefined) location.push(`matched line ${match.matchLine}`);
+        const excerpt = String(match.excerpt ?? "");
+        const visibleExcerpt = !fullContent && match.kind === "semantic" && excerpt.length > 600
+          ? `${excerpt.slice(0, 600)}\n… (set fullContent=true for the complete block)`
+          : excerpt;
+        const metadata = location.length ? ` · ${location.join(" · ")}` : "";
+        return `\n  [${label}${metadata}]\n  ${visibleExcerpt.replace(/\n/g, "\n  ")}`;
+      }).join("");
+      const snippet = matches.length
+        ? evidenceText
+        : h.snippet ? `\n  ${h.snippet.replace(/\n/g, "\n  ")}` : "";
+      // chunk 定位信息仅作为旧版搜索结果的兼容回退。
       let loc = "";
-      if (h.chunkIndex !== undefined) {
+      if (matches.length === 0 && h.chunkIndex !== undefined) {
         loc += ` | chunk: ${h.chunkIndex}`;
         if (h.startLine !== undefined && h.endLine !== undefined) {
           loc += ` | lines: ${h.startLine}-${h.endLine}`;

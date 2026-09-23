@@ -5,12 +5,13 @@ import { getEmbeddings, getChunkInfo, getCentroid } from "./store-vectors.js";
 import { getSemanticEnabled } from "./store-config.js";
 import { getIndex } from "./store-index.js";
 import { embed, initialize, isAvailable, cosineSimilarity } from "./embedder.js";
-import { keywordSearch, keywordCandidates } from "./search.js";
+import { getChunkContent, keywordSearch, keywordCandidates } from "./search.js";
 import { pathMatchesPrefix, readSourceIndex } from "./source-shard.js";
 import { getManifest } from "./file-manifest.js";
 import type {
   SearchHit,
   SearchCandidate,
+  SearchMatchEvidence,
   ChunkInfo,
   FileEntry,
   SearchShardScope,
@@ -126,6 +127,35 @@ export async function semanticSearch(
   return strongHits;
 }
 
+function isDisplayableChunk(content: string): boolean {
+  const trimmed = content.trim();
+  return trimmed.length > 0 && trimmed !== "---" && trimmed !== "...";
+}
+
+function makeSemanticEvidence(
+  entry: FileEntry,
+  chunkIndex: number | undefined,
+  chunkHeading: string | undefined,
+  metadata: ChunkInfo | undefined,
+  summary: string | undefined,
+): SearchMatchEvidence[] {
+  if (chunkIndex !== undefined) {
+    const excerpt = getChunkContent(entry, metadata?.startLine, metadata?.endLine);
+    if (isDisplayableChunk(excerpt)) {
+      return [{
+        kind: "semantic",
+        excerpt,
+        chunkIndex,
+        chunkHeading,
+        headingPath: metadata?.headingPath,
+        startLine: metadata?.startLine,
+        endLine: metadata?.endLine,
+      }];
+    }
+  }
+  return summary ? [{ kind: "summary", excerpt: summary }] : [];
+}
+
 function makeFileHit(
   f: FileMatch,
   idx: Record<string, FileEntry>,
@@ -133,17 +163,17 @@ function makeFileHit(
   sourceId?: string,
 ): SearchHit {
   const entry = idx[f.relPath]!;
-  let snippet = "";
-  const llmKey = `${f.relPath}###llm`;
-  const llm = chunkInfo?.[llmKey];
-  if (llm?.summary) {
-    snippet = `💡 ${llm.summary}`;
-    if (llm.topic) snippet += ` [${llm.topic}]`;
-  } else if (llm?.topic) {
-    snippet = `💡 ${llm.topic}`;
-  } else if (f.bestChunk.chunkHeading) {
-    snippet = `▸ ${f.bestChunk.chunkHeading}`;
-  }
+  const llm = chunkInfo?.[`${f.relPath}###llm`];
+  const summary = llm?.summary ?? llm?.topic ?? llm?.normalizedText;
+  const bestInfo = chunkInfo?.[f.bestChunk.key];
+  const matches = makeSemanticEvidence(
+    entry,
+    f.bestChunk.chunkIndex,
+    f.bestChunk.chunkHeading,
+    bestInfo,
+    summary,
+  );
+  let snippet = matches[0]?.excerpt ?? (f.bestChunk.chunkHeading ? `▸ ${f.bestChunk.chunkHeading}` : "命中的语义块内容不可用，请刷新索引");
   if (f.chunkCount > 1) {
     const others = f.chunkHeadings.filter(h => h !== f.bestChunk.chunkHeading).slice(0, 5);
     snippet += others.length > 0
@@ -153,14 +183,14 @@ function makeFileHit(
   return {
     sourceId,
     relPath: entry.relPath, sourceDir: entry.sourceDir,
-    title: entry.title, tags: entry.tags, snippet,
+    title: entry.title, tags: entry.tags, snippet, matches,
     score: Math.round(f.semanticScore * 100),
     semanticScore: f.semanticScore,
     chunkIndex: f.bestChunk.chunkIndex,
     chunkHeading: f.bestChunk.chunkHeading,
-    headingPath: chunkInfo?.[f.bestChunk.key]?.headingPath,
-    startLine: chunkInfo?.[f.bestChunk.key]?.startLine,
-    endLine: chunkInfo?.[f.bestChunk.key]?.endLine,
+    headingPath: bestInfo?.headingPath,
+    startLine: bestInfo?.startLine,
+    endLine: bestInfo?.endLine,
   };
 }
 
@@ -259,9 +289,14 @@ export async function semanticCandidates(
     const bonus = Math.min((fm.chunkCount - 1) * MULTI_CHUNK_BONUS, MAX_MULTI_CHUNK_BONUS);
     const score = Math.round((fm.bestScore + bonus) * 100);
     const meta = bestMeta.get(relPath);
+    const entry = idx[relPath]!;
+    const bestInfo = meta?.key ? chunkInfo[meta.key] : undefined;
+    const llm = chunkInfo[`${relPath}###llm`];
+    const summary = llm?.summary ?? llm?.topic ?? llm?.normalizedText;
+    const matches = makeSemanticEvidence(entry, fm.bestChunk, fm.bestHeading, bestInfo, summary);
     candidates.push({
       sourceId: scope?.sourceId,
-      relPath, title: idx[relPath]?.title ?? "",
+      relPath, title: entry.title,
       score, source: "semantic",
       chunkIndex: fm.bestChunk, chunkHeading: fm.bestHeading,
       semanticScore: fm.bestScore + bonus,
@@ -269,6 +304,8 @@ export async function semanticCandidates(
       headingPath: meta?.headingPath,
       startLine: meta?.startLine,
       endLine: meta?.endLine,
+      snippet: matches[0]?.excerpt ?? "",
+      matches,
     });
   }
 
@@ -290,7 +327,7 @@ export async function hybridCandidates(
   const kwHits = keywordCandidates(query, { topK: kwTopK }, scope);
   const semHits = await semanticCandidates(
     query,
-    { topK: semTopK, minScore: -1, includeWeak: true },
+    { topK: semTopK, minScore: MIN_SIMILARITY_THRESHOLD, includeWeak: true },
     scope,
   );
 
@@ -312,15 +349,24 @@ export async function hybridCandidates(
     const semR = semRank.get(relPath) ?? missingRank;
     const rrf = 1 / (RRF_K + kwR) + 1 / (RRF_K + semR);
     const base: SearchCandidate = sem || kw!;
+    const keywordMatches = kw?.matches ?? [];
+    const semanticMatches = sem?.matches ?? [];
+    const matches = [...keywordMatches, ...semanticMatches];
+    const keywordHasBodyMatch = keywordMatches.length > 0;
     merged.push({
       sourceId: scope?.sourceId,
       relPath: base.relPath, title: base.title,
       score: Math.round(rrf * 10000), source: "hybrid",
-      chunkKey: sem?.chunkKey, chunkIndex: sem?.chunkIndex, chunkHeading: sem?.chunkHeading,
+      chunkKey: keywordHasBodyMatch ? undefined : sem?.chunkKey,
+      chunkIndex: keywordHasBodyMatch ? undefined : sem?.chunkIndex,
+      chunkHeading: keywordHasBodyMatch ? undefined : sem?.chunkHeading,
       semanticScore: sem?.semanticScore,
       keywordEvidence: kw?.keywordEvidence,
-      headingPath: sem?.headingPath, startLine: sem?.startLine, endLine: sem?.endLine,
-      snippet: sem?.chunkHeading || kw?.snippet,
+      headingPath: keywordHasBodyMatch ? undefined : sem?.headingPath,
+      startLine: keywordHasBodyMatch ? undefined : sem?.startLine,
+      endLine: keywordHasBodyMatch ? undefined : sem?.endLine,
+      snippet: matches[0]?.excerpt ?? "",
+      matches,
     });
   }
   return merged.sort((a, b) => b.score - a.score);
@@ -341,6 +387,7 @@ function candidatesToHits(
       title: c.title || (entry?.title ?? ""),
       tags: entry?.tags ?? [],
       snippet: c.snippet ?? "",
+      matches: c.matches,
       score: c.score,
       semanticScore: c.semanticScore,
       chunkIndex: c.chunkIndex,

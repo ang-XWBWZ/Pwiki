@@ -9,6 +9,7 @@ export type {
   ApiRepositoryInfo,
   ApiReranker,
   ApiSettings,
+  ApiSearchEvidence,
   ApiSearchHit,
   AddSourceRequest,
   CreateEntryRequest,

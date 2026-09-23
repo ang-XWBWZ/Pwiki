@@ -576,6 +576,7 @@ function toApiSearchHit(hit: SearchHit, sourceId: string): ApiSearchHit {
     title: hit.title,
     tags: [...hit.tags],
     snippet: hit.snippet,
+    matches: hit.matches?.map((match) => ({ ...match, headingPath: match.headingPath ? [...match.headingPath] : undefined })),
     score: hit.score,
     summary: hit.summary,
     semanticScore: hit.semanticScore,
