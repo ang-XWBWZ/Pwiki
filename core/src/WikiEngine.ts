@@ -17,7 +17,7 @@ import { keywordSearch } from "./lib/search.js";
 import { semanticSearch, hybridSearch } from "./lib/semantic-search.js";
 import {
   bm25StatsFromIndex,
-  buildBm25Stats,
+  applyBm25Changes,
   buildBm25Index,
   closeBm25Databases,
   hasBm25Index,
@@ -27,7 +27,7 @@ import {
   writeBm25Index,
 } from "./lib/bm25.js";
 import { writeBm25Stats } from "./lib/store-index.js";
-import { scanDir } from "./lib/indexer-scan.js";
+import { compareEntries, scanDir } from "./lib/indexer-scan.js";
 import { generateEmbeddings as doGenerateEmbeddings } from "./lib/indexer-embed.js";
 import { getRawChunks, storeCompiledChunks, storeFileLLMVector } from "./lib/indexer-compile.js";
 import {
@@ -37,11 +37,12 @@ import {
   computeMD5,
   isCompilationStale,
   markFileContentChanged,
+  reconcileManifest,
   removeFileState,
 } from "./lib/file-manifest.js";
 import { CoalescingBackgroundQueue } from "./lib/background-queue.js";
 import type { BackgroundQueueStatus } from "./lib/background-queue.js";
-import { parseFileEntry } from "./lib/parser.js";
+import { markdownHash, parseFileEntry } from "./lib/parser.js";
 import {
   listSourceRefs,
   normalizeRelPath,
@@ -69,6 +70,8 @@ import {
   writeKnowledgeArea,
 } from "./lib/knowledge-area.js";
 import type { KnowledgeAreaFile, KnowledgeAreaSummary } from "./lib/knowledge-area.js";
+import { assembleContext, currentDocument, projectSource, rememberDecision } from "./lib/project-context.js";
+import type { ContextOptions, RememberInput } from "./lib/project-context.js";
 import type {
   SearchMode,
   SearchHit,
@@ -83,6 +86,8 @@ import type {
 } from "./lib/types.js";
 
 export interface EngineConfig {
+  /** Hosts with a protocol-only output stream can route optional diagnostics. */
+  onWarning?: (message: string) => void;
   basePath?: string;
   modelId?: string;
   /** MCP/daemon 场景启用；一次性 CLI 默认仍等待向量完成。 */
@@ -96,6 +101,7 @@ type VectorMaintenanceTask =
   | { kind: "remove"; source: SourceRef; relPath: string };
 
 export class WikiEngine {
+  private readonly warn: (message: string) => void;
   private readonly useBackgroundEmbeddings: boolean;
   private readonly vectorQueue: CoalescingBackgroundQueue<VectorMaintenanceTask>;
   private reranker: Reranker | null;
@@ -103,6 +109,7 @@ export class WikiEngine {
   private rerankerConfigKey = "";
 
   constructor(config: EngineConfig = {}) {
+    this.warn = config.onWarning ?? (message => console.error(message));
     initWikiConfig({ basePath: config.basePath });
     if (config.modelId) selectModel(config.modelId);
     this.useBackgroundEmbeddings = config.backgroundEmbeddings ?? false;
@@ -171,73 +178,83 @@ export class WikiEngine {
     return removed;
   }
 
-  async loadSource(absPath: string): Promise<number> {
-    await this.vectorQueue.drain();
-    absPath = resolve(absPath);
-    const source = resolveSourceRef(absPath);
-    if (!source) return 0;
-
-    // 保存旧索引，用于检测删除
-    const oldIndex = idx.getIndex();
-    const oldKeys = new Set(Object.keys(oldIndex).filter(k => oldIndex[k].sourceDir === absPath));
-    const oldSourceIndex = readSourceIndex(source.id);
-
-    const entries = await scanDir(absPath);
-    idx.mergeIndex(entries);
-    writeSourceIndex(source, entries);
-
-    // refresh 也要先令外部改动对应的旧向量/LLM 字段失效，再构建 BM25。
-    for (const entry of entries) {
-      const state = getFileState(entry.relPath, source.id);
-      if (!state) continue;
-      const content = cache.getContent(entry.relPath, entry.sourceDir);
-      if (content !== undefined && computeMD5(content) !== state.md5) {
-        markFileContentChanged(entry.relPath, content, source.id);
-      }
-    }
-
-    // 检测已删除的文件
-    const newKeys = new Set(entries.map(e => e.relPath));
-    for (const oldKey of Object.keys(oldSourceIndex)) {
-      if (!newKeys.has(oldKey)) {
-        vec.removeEmbedding(oldKey, source.id);
-        removeFileState(oldKey, source.id);
-        cache.removeContent(oldKey, absPath);
-      }
-    }
-    for (const oldKey of oldKeys) {
-      if (!newKeys.has(oldKey)) {
-        idx.removeEntry(oldKey);
-      }
-    }
-
-    // 重建当前 source shard。已注册 source 的搜索直接聚合分片，不再重复构建全局副本。
-    try {
-      const sourceIndex = buildBm25Index(entries, source.id);
-      writeBm25Index(sourceIndex, source.id);
-      if (!resolveSourceRef(source.id)) {
-        const index = buildBm25Index();
-        writeBm25Index(index);
-        writeBm25Stats(buildBm25Stats());
-      }
-    } catch { /* 统计失败不影响主流程 */ }
-
-    if (cfg.getSemanticEnabled() && entries.length > 0) {
-      await doGenerateEmbeddings(absPath, entries, source.id);
-    } else if (entries.length === 0) {
-      vec.clearCentroid(source.id);
-    }
-    return entries.length;
+  /** Compare disk to the indexed snapshot without touching the cache or any store. */
+  async checkChanges(selector?: string) {
+    const source = projectSource(selector);
+    const entries = await this.scan(source, false);
+    return compareEntries(source.id, entries, readSourceIndex(source.id)).report;
   }
 
-  async load(): Promise<{ files: number; sources: number }> {
+  private async scan(source: SourceRef, cacheContent: boolean) {
+    const home = wikiHome();
+    const entries = await scanDir(source.path, source.path === home ? join(home, "areas") : home, cacheContent);
+    if (home !== wikiHome() || !resolveSourceRef(source.id)) throw new Error("The source changed during the scan. Retry.");
+    return entries;
+  }
+
+  async loadSource(absPath: string, options: { keywordOnly?: boolean; full?: boolean } = {}): Promise<number> {
+    const source = resolveSourceRef(resolve(absPath));
+    if (!source) return 0;
+    return (await this.refreshSource(source.id, options)).files;
+  }
+
+  /** Compare text hashes even when mtimes are preserved. Only publish the new file
+   * snapshot once SQLite accepts the update, so failed scans can be retried. */
+  async refreshSource(selector: string, options: { keywordOnly?: boolean; full?: boolean } = {}) {
+    const source = projectSource(selector);
+    await this.vectorQueue.drain();
+    const entries = await this.scan(source, true);
+    const previous = readSourceIndex(source.id);
+    const { report, updates, removed } = compareEntries(source.id, entries, previous);
+    const rebuild = options.full || !sourceIndexExists(source.id) || !hasBm25Index(source.id) ||
+      (entries.length > 0 && !Object.keys(previous).length);
+    const changed = updates.length > 0 || removed.length > 0;
+
+    if (changed || rebuild) {
+      const docs = rebuild ? entries : updates;
+      const contents = docs.map(entry => {
+        const content = cache.getContent(entry.relPath, source.path, entry.contentHash);
+        if (content === undefined) throw new Error("Document changed during indexing. Retry the refresh.");
+        return { relPath: entry.relPath, content };
+      });
+      reconcileManifest(contents, removed, source.id);
+      vec.removeEmbeddings(removed, source.id);
+      for (const path of removed) cache.removeContent(path, source.path);
+      const index = buildBm25Index(docs, source.id);
+      if (rebuild) writeBm25Index(index, source.id);
+      else applyBm25Changes(index, removed, source.id);
+      idx.mergeIndex(entries, source.path);
+      writeSourceIndex(source, entries);
+    } else if (!options.keywordOnly) {
+      cfg.setLastScan(new Date().toISOString());
+    }
+
+    const generatedChunks = !options.keywordOnly && cfg.getSemanticEnabled() && entries.length > 0
+      ? await doGenerateEmbeddings(source.path, entries, source.id) : 0;
+    const index = rebuild ? "rebuilt" : changed ? "updated" : "unchanged";
+    return { ...report, index, generatedChunks };
+  }
+
+  async load(options: { full?: boolean } = {}): Promise<{ files: number; sources: number }> {
     const sources = cfg.getSources();
     let total = 0;
-    for (const src of sources) total += await this.loadSource(src);
+    for (const src of sources) total += await this.loadSource(src, options);
     return { files: total, sources: sources.length };
   }
 
   // ═══════════════ Search ═══════════════
+
+  async context(options: ContextOptions = {}) {
+    const source = projectSource(options.source);
+    const query = options.query?.trim();
+    if (options.query !== undefined && !query) throw new Error("Enter a query or omit it to resume this project.");
+    const hits = query ? await this.search(query, options.mode ?? "hybrid", { source: source.id, pathPrefix: options.pathPrefix }) : [];
+    return assembleContext(source, { ...options, query }, hits);
+  }
+
+  remember(input: RememberInput) {
+    return rememberDecision(input);
+  }
 
   async search(
     query: string,
@@ -323,7 +340,7 @@ export class WikiEngine {
       return reranked.slice(0, config.outputTopK);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      console.error(`[pwiki] reranker failed; returning Hybrid/RRF ranking: ${message}`);
+      this.warn(`[pwiki] reranker failed; returning Hybrid/RRF ranking: ${message}`);
       return hybridResults;
     }
   }
@@ -332,7 +349,7 @@ export class WikiEngine {
     if (this.injectedReranker || !this.reranker) return;
     try { await this.reranker.dispose?.(); }
     catch (error) {
-      console.error(`[pwiki] reranker cleanup failed: ${error instanceof Error ? error.message : String(error)}`);
+      this.warn(`[pwiki] reranker cleanup failed: ${error instanceof Error ? error.message : String(error)}`);
     }
     finally {
       this.reranker = null;
@@ -353,12 +370,8 @@ export class WikiEngine {
       const entry = readSourceIndex(source.id)[relPath];
       if (!entry || !pathMatchesPrefix(entry.relPath, relPath)) return null;
 
-      let content = cache.getContent(entry.relPath, entry.sourceDir);
-      if (!content) {
-        try { content = readFileSync(resolveWithinSource(source.path, entry.relPath), "utf-8"); }
-        catch { return null; }
-      }
-      return { entry, content };
+      const doc = currentDocument(source, entry);
+      return doc ? { entry, content: doc.text } : null;
     }
 
     // Try as relPath first, then as absolute path
@@ -492,6 +505,8 @@ export class WikiEngine {
     cache.setContent(entry.relPath, newContent, entry.sourceDir);
 
     entry.title = newTitle;
+    entry.contentHash = markdownHash(newContent);
+    entry.mtime = statSync(fullPath).mtime.toISOString();
     idx.mergeIndex([entry]);
     upsertSourceEntries(source, [entry]);
     markFileContentChanged(entry.relPath, newContent, source.id);
@@ -558,11 +573,7 @@ export class WikiEngine {
     cache.removeContent(normalizedPath, entry.sourceDir);
     vec.removeEmbedding(normalizedPath, source.id);
 
-    const sourceIndex = readBm25Index(source.id);
-    if (sourceIndex) {
-      removeDocFromIndex(normalizedPath, sourceIndex);
-      writeBm25Index(sourceIndex, source.id);
-    }
+    if (hasBm25Index(source.id)) applyBm25Changes(buildBm25Index([], source.id), [normalizedPath], source.id);
 
     // 兼容未注册 source 的旧全局索引模式。
     if (!resolveSourceRef(source.id)) {
@@ -720,13 +731,16 @@ export class WikiEngine {
     const result = this.readEntry(relPath, sourceSelector);
     if (!result) return null;
     const { entry, content } = result;
+    if (entry.contentHash && markdownHash(content) !== entry.contentHash) return null;
     const sourceId = sourceSelector
       ? resolveSourceRef(sourceSelector)?.id
       : sourceRefForPath(entry.sourceDir).id;
+    const state = getFileState(entry.relPath, sourceId);
+    if (state && (!state.hasSemanticVectors || (state.semanticMd5 ?? state.md5) !== state.md5)) return null;
 
     const chunkKey = `${entry.relPath.replace(/\\/g, "/")}###${chunkIndex}`;
     const scopedChunkInfo = vec.getChunkInfo(sourceId);
-    const ci = scopedChunkInfo[chunkKey] ?? vec.getChunkInfo()[chunkKey];
+    const ci = scopedChunkInfo[chunkKey] ?? (sourceSelector ? undefined : vec.getChunkInfo()[chunkKey]);
     if (!ci) return null;
 
     const lines = content.split("\n");
@@ -852,8 +866,9 @@ export class WikiEngine {
     const compiled: string[] = [];
     const uncompiled: string[] = [];
     for (const source of sources) {
+      const states = getManifest(source.id).files;
       for (const relPath of Object.keys(readSourceIndex(source.id))) {
-        const state = getFileState(relPath, source.id);
+        const state = states[relPath];
         if (state?.llmCompiled) compiled.push(relPath);
         else uncompiled.push(relPath);
       }
@@ -1002,36 +1017,51 @@ export class WikiEngine {
 
   // ═══════════════ Status ═══════════════
 
-  status(): WikiStatus {
+  status(selector?: string): WikiStatus {
     const c = cfg.readConfig();
-    const sources = listSourceRefs();
-    const indexedSources = sources.filter((source) => sourceIndexExists(source.id));
-    const files = indexedSources.length > 0
-      ? indexedSources.reduce(
-        (total, source) => total + Object.keys(readSourceIndex(source.id)).length,
-        0,
-      )
-      : idx.indexStats().files;
-    const vectorStats = indexedSources.length > 0
-      ? indexedSources.map((source) => vec.vectorsStats(source.id))
-      : [vec.vectorsStats()];
-    const manifestStats = indexedSources.length > 0
-      ? indexedSources.map((source) => getManifestStats(source.id))
-      : [getManifestStats()];
+    const sources = selector === undefined ? listSourceRefs() : [projectSource(selector)];
     const model = getCurrentModel();
+    let compiled = 0, centroid = false;
+    const sourceStates = sources.map(source => {
+      const indexed = sourceIndexExists(source.id);
+      const entries = indexed ? Object.values(readSourceIndex(source.id)) : [];
+      const states = indexed ? getManifest(source.id).files : {};
+      const eligible = new Map<string, number>();
+      let hashedFiles = 0;
+      for (const entry of entries) {
+        if (entry.contentHash) hashedFiles++;
+        const state = states[entry.relPath];
+        if (state?.llmCompiled) compiled++;
+        if (state?.hasSemanticVectors && (state.semanticMd5 ?? state.md5) === state.md5) {
+          eligible.set(entry.relPath, state.astChunkCount);
+        }
+      }
+      const vectors = vec.vectorsStats(source.id, eligible);
+      centroid ||= vectors.centroid;
+      const embeddedFiles = vectors.model === model.hfRepo && vectors.dim === model.dim ? vectors.coveredFiles : 0;
+      let available = false;
+      try { available = statSync(source.path).isDirectory(); } catch { /* unmounted source */ }
+      return {
+        ...source, indexed, available, files: entries.length, hashedFiles, embeddedFiles, embeddings: vectors.embeddings,
+        needsRefresh: !indexed || hashedFiles !== entries.length ||
+          (c.semanticEnabled && embeddedFiles < entries.length),
+      };
+    });
+    const legacy = sources.length === 0 ? vec.vectorsStats() : undefined;
     const rerankerConfig = getRerankerConfig();
     const rerankerStatus = this.reranker?.status?.();
     return {
       configPath: wikiHome(),
-      sources: c.sources,
-      files,
+      sources: sources.map(source => source.path),
+      sourceStates,
+      files: legacy ? idx.indexStats().files : sourceStates.reduce((n, s) => n + s.files, 0),
       lastScan: c.lastScan,
       semantic: c.semanticEnabled,
-      embeddings: vectorStats.reduce((total, item) => total + item.embeddings, 0),
-      centroid: vectorStats.some((item) => item.centroid),
+      embeddings: legacy?.embeddings ?? sourceStates.reduce((n, s) => n + s.embeddings, 0),
+      centroid: legacy?.centroid ?? centroid,
       model: model.id,
       modelDim: model.dim,
-      compiled: manifestStats.reduce((total, item) => total + item.compiled, 0),
+      compiled: legacy ? getManifestStats().compiled : compiled,
       backgroundVectors: this.vectorQueue.status(),
       reranker: {
         ...rerankerConfig,

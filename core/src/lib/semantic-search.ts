@@ -1,7 +1,8 @@
 // semantic-search.ts — 语义搜索 & 混合搜索
 // 适配自 extensions/wiki/lib/semantic-search.ts — 导入拆分
 
-import { getEmbeddings, getChunkInfo, getCentroid } from "./store-vectors.js";
+import { readRaw } from "./store-vectors.js";
+import { getCurrentModel } from "./model-registry.js";
 import { getSemanticEnabled } from "./store-config.js";
 import { getIndex } from "./store-index.js";
 import { embed, initialize, isAvailable, cosineSimilarity } from "./embedder.js";
@@ -35,25 +36,23 @@ interface FileMatch {
   bestChunk: ChunkMatch; chunkCount: number; chunkHeadings: string[];
 }
 
-export async function semanticSearch(
-  query: string,
-  scope?: SearchShardScope,
-): Promise<SearchHit[]> {
-  if (!getSemanticEnabled()) return [];
-  if (!isAvailable()) { const ok = await initialize(); if (!ok) return []; }
-
-  const embeddings = getEmbeddings(scope?.sourceId);
-  if (Object.keys(embeddings).length === 0) return [];
-
+async function prepareQuery(query: string, scope?: SearchShardScope) {
+  if (!getSemanticEnabled()) return null;
+  const snapshot = readRaw(scope?.sourceId);
+  if (!snapshot?.entries || !Object.keys(snapshot.entries).length) return null;
+  // Current snapshots identify a Hugging Face repository or a registered local model.
+  // Preserve legacy unqualified labels, checking vector dimensions below.
+  if ((snapshot.model?.includes("/") || snapshot.model?.startsWith("local:")) &&
+      snapshot.model !== getCurrentModel().hfRepo) return null;
+  if (!isAvailable() && !await initialize()) return null;
+  const { entries: embeddings, chunkInfo = {}, centroid } = snapshot;
   const idx = scope ? readSourceIndex(scope.sourceId) : getIndex();
-  const chunkInfo = getChunkInfo(scope?.sourceId);
   const manifest = getManifest(scope?.sourceId);
 
   let queryVec: number[];
-  try { queryVec = await embed(query, "query"); } catch { return []; }
+  try { queryVec = await embed(query, "query"); } catch { return null; }
 
   // 减去全局质心（降噪），α=0.3，然后归一化
-  const centroid = getCentroid(scope?.sourceId);
   if (centroid && centroid.length === queryVec.length) {
     const alpha = 0.3;
     for (let i = 0; i < queryVec.length; i++) {
@@ -66,6 +65,16 @@ export async function semanticSearch(
       for (let i = 0; i < queryVec.length; i++) queryVec[i] /= norm;
     }
   }
+  return { embeddings, chunkInfo, idx, manifest, queryVec };
+}
+
+export async function semanticSearch(
+  query: string,
+  scope?: SearchShardScope,
+): Promise<SearchHit[]> {
+  const prepared = await prepareQuery(query, scope);
+  if (!prepared) return [];
+  const { embeddings, chunkInfo, idx, manifest, queryVec } = prepared;
 
   const allChunks: ChunkMatch[] = [];
   for (const [key, vec] of Object.entries(embeddings)) {
@@ -76,6 +85,7 @@ export async function semanticSearch(
     if (!idx[relPath]) continue;
     if (manifest.files[relPath] && !manifest.files[relPath].hasSemanticVectors) continue;
     if (scope && !pathMatchesPrefix(relPath, scope.pathPrefix)) continue;
+    if (vec.length !== queryVec.length) continue;
     const similarity = cosineSimilarity(queryVec, vec);
     if (similarity < MIN_SIMILARITY_THRESHOLD) continue;
     const ci = chunkIdx !== undefined ? chunkInfo[key] : undefined;
@@ -110,15 +120,14 @@ export async function semanticSearch(
 
   const files = [...fileMap.values()].sort((a, b) => b.semanticScore - a.semanticScore);
   const strong = files.filter(f => f.semanticScore >= HIGH_SIMILARITY_THRESHOLD);
-  const ci = getChunkInfo(scope?.sourceId);
-  const strongHits = strong.map(f => makeFileHit(f, idx, ci, scope?.sourceId));
+  const strongHits = strong.map(f => makeFileHit(f, idx, chunkInfo, scope?.sourceId));
 
   if (strongHits.length < FALLBACK_COUNT) {
     const weak = files
       .filter(f => f.semanticScore < HIGH_SIMILARITY_THRESHOLD)
       .slice(0, FALLBACK_COUNT);
     const weakHits = weak.map(f => {
-      const hit = makeFileHit(f, idx, ci, scope?.sourceId);
+      const hit = makeFileHit(f, idx, chunkInfo, scope?.sourceId);
       hit.snippet = `⚠️ 弱匹配 (${Math.round(f.semanticScore * 100)}%)`;
       return hit;
     });
@@ -228,29 +237,9 @@ export async function semanticCandidates(
   opts: SemanticCandidateOptions = {},
   scope?: SearchShardScope,
 ): Promise<SearchCandidate[]> {
-  if (!getSemanticEnabled()) return [];
-  if (!isAvailable()) { const ok = await initialize(); if (!ok) return []; }
-
-  const embeddings = getEmbeddings(scope?.sourceId);
-  if (Object.keys(embeddings).length === 0) return [];
-
-  const idx = scope ? readSourceIndex(scope.sourceId) : getIndex();
-  const chunkInfo = getChunkInfo(scope?.sourceId);
-  const manifest = getManifest(scope?.sourceId);
-
-  let queryVec: number[];
-  try { queryVec = await embed(query, "query"); } catch { return []; }
-
-  // 质心降噪
-  const centroid = getCentroid(scope?.sourceId);
-  if (centroid && centroid.length === queryVec.length) {
-    const alpha = 0.3;
-    for (let i = 0; i < queryVec.length; i++) queryVec[i] -= alpha * centroid[i];
-    let norm = 0;
-    for (let i = 0; i < queryVec.length; i++) norm += queryVec[i] * queryVec[i];
-    norm = Math.sqrt(norm);
-    if (norm > 0) for (let i = 0; i < queryVec.length; i++) queryVec[i] /= norm;
-  }
+  const prepared = await prepareQuery(query, scope);
+  if (!prepared) return [];
+  const { embeddings, chunkInfo, idx, manifest, queryVec } = prepared;
 
   const minSim = opts.minScore ?? -1;
   const fileMap = new Map<string, { bestScore: number; bestChunk: number | undefined; chunkCount: number; bestHeading?: string }>();
@@ -265,6 +254,7 @@ export async function semanticCandidates(
     if (manifest.files[relPath] && !manifest.files[relPath].hasSemanticVectors) continue;
     if (scope && !pathMatchesPrefix(relPath, scope.pathPrefix)) continue;
 
+    if (vec.length !== queryVec.length) continue;
     const similarity = cosineSimilarity(queryVec, vec);
     if (similarity < minSim) continue;
 

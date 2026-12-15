@@ -20,6 +20,7 @@ import { resolve } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
 import type {
   FileEntry,
+  KeywordEvidence,
   SearchHit,
   SearchCandidate,
   SearchMatchEvidence,
@@ -36,6 +37,50 @@ const TAG_WEIGHT = 3;
 
 /** 上下文摘取最大行长度 */
 const MAX_LINE_LEN = 100;
+
+/** Match previews to the terms that actually scored the document. Count each
+ * term once per three-line window. Prefer a stronger center, then source order. */
+function indexedSnippet(content: string, evidence: KeywordEvidence): SearchMatchEvidence | undefined {
+  const terms = evidence.matchedTerms;
+  if (!terms.length) return undefined;
+  const lines = content.split("\n");
+  const lineTerms = (i: number) => {
+    const text = lines[i]?.toLowerCase();
+    return new Set(text ? terms.filter(t => text.includes(t.term)) : []);
+  };
+  let before = lineTerms(-1), center = lineTerms(0);
+  let best = -1, bestWeight = -1, bestCenter = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (center.size === terms.length) { best = i; break; }
+    const after = lineTerms(i + 1);
+    if (center.size) {
+      let weight = 0, strength = 0;
+      for (const term of terms) {
+        if (center.has(term)) strength += term.contribution;
+        if (center.has(term) || before.has(term) || after.has(term)) weight += term.contribution;
+      }
+      if (weight > bestWeight || (weight === bestWeight && strength > bestCenter)) {
+        best = i;
+        bestWeight = weight;
+        bestCenter = strength;
+      }
+    }
+    before = center;
+    center = after;
+  }
+  if (best < 0) return undefined;
+  // The identifier may be at the end of a long paragraph or table row.
+  const text = lines[best].trim();
+  if (text.length > MAX_LINE_LEN) {
+    const lower = text.toLowerCase();
+    const term = terms.find(t => lower.includes(t.term));
+    if (term && lower.indexOf(term.term) + term.term.length > MAX_LINE_LEN) {
+      const start = Math.max(0, lower.indexOf(term.term) - Math.max(0, Math.floor((MAX_LINE_LEN - 1 - term.term.length) / 2)));
+      lines[best] = "…" + text.slice(start);
+    }
+  }
+  return keywordEvidenceAt(lines, best);
+}
 
 /** Build the three-line keyword preview around one matching line. */
 function bm25Snippet(content: string, queryTokens: string[], maxLen = MAX_LINE_LEN): SearchMatchEvidence | undefined {
@@ -66,7 +111,7 @@ function keywordEvidenceAt(lines: string[], matchIndex: number, maxLen = MAX_LIN
 
 /** 获取文档内容（缓存优先，磁盘 fallback） */
 function getDocContent(entry: FileEntry): string | null {
-  let content = getContent(entry.relPath, entry.sourceDir);
+  const content = getContent(entry.relPath, entry.sourceDir, entry.contentHash);
   if (content !== undefined) return content;
   const fullPath = resolve(entry.sourceDir, entry.relPath);
   if (!existsSync(fullPath)) return null;
@@ -118,12 +163,11 @@ function keywordSearchIndex(
     200,
     scope ? (relPath) => pathMatchesPrefix(relPath, scope.pathPrefix) : undefined,
   );
-  const queryTokens = tokenize(query);
   return raw.map(r => {
     const entry = entries[r.relPath];
     if (!entry) return null;
     const rawContent = getDocContent(entry);
-    const evidence = rawContent === null ? undefined : bm25Snippet(rawContent, queryTokens);
+    const evidence = rawContent === null ? undefined : indexedSnippet(rawContent, r.keywordEvidence);
     return {
       sourceId: scope?.sourceId,
       relPath: r.relPath, sourceDir: entry.sourceDir,
@@ -264,13 +308,12 @@ export function keywordCandidates(
       opts.topK ?? 200,
       scope ? (relPath) => pathMatchesPrefix(relPath, scope.pathPrefix) : undefined,
     );
-    const queryTokens = tokenize(query);
     return raw
       .filter(r => entries[r.relPath] !== undefined) // 过滤 stale BM25 候选
       .map(r => {
         const entry = entries[r.relPath]!;
         const content = getDocContent(entry);
-        const evidence = content === null ? undefined : bm25Snippet(content, queryTokens);
+        const evidence = content === null ? undefined : indexedSnippet(content, r.keywordEvidence);
         return {
           sourceId: scope?.sourceId,
           relPath: r.relPath,

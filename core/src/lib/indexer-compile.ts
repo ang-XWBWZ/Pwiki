@@ -13,6 +13,7 @@ import {
   getChunkInfo,
   setChunkInfo,
   setVectorData,
+  readRaw,
 } from "./store-vectors.js";
 import { getCurrentModel } from "./model-registry.js";
 import { initialize, isAvailable, embed } from "./embedder.js";
@@ -246,8 +247,10 @@ export async function storeFileLLMVector(
   } catch { return false; }
 
   // 清除该文件所有旧 LLM 向量（支持多段: ###llm, ###llm0...），不删除 AST chunks (###0, ###1...)
-  const existing = getEmbeddings(sourceId);
-  const chunkInfo = getChunkInfo(sourceId);
+  const snapshot = readRaw(sourceId);
+  if (snapshot && (snapshot.model !== model.hfRepo || snapshot.dim !== model.dim)) return false;
+  const existing = snapshot?.entries ?? {};
+  const chunkInfo = snapshot?.chunkInfo ?? {};
   for (const key of Object.keys(existing)) {
     if (key.startsWith(relPath + "###llm")) {
       delete existing[key];

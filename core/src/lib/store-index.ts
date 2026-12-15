@@ -36,8 +36,13 @@ export function getEntry(relPath: string): FileEntry | null {
 
 // ---- 修改 ----
 
-export function mergeIndex(entries: FileEntry[]): void {
+export function mergeIndex(entries: FileEntry[], replaceSource?: string): void {
   const idx = readIndex();
+  if (replaceSource) {
+    for (const [path, entry] of Object.entries(idx)) {
+      if (entry.sourceDir === replaceSource) delete idx[path];
+    }
+  }
   for (const e of entries) {
     idx[e.relPath] = e;
   }

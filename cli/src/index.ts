@@ -5,9 +5,11 @@ import { execSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve, join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
 import { Command } from "commander";
 import {
   WikiEngine,
+  verifySearchPage,
   setRerankerConfig,
 } from "@llangtop/pwiki-core";
 import type { EmbeddingDtype, EmbeddingPooling, RerankerConfig, SearchMode } from "@llangtop/pwiki-core";
@@ -25,7 +27,7 @@ function readVersion(): string {
 }
 
 function defaultDir(): string {
-  return join(process.env.HOME || process.env.USERPROFILE || ".", ".pwiki");
+  return process.env.WIKI_HOME || join(process.env.HOME || process.env.USERPROFILE || ".", ".pwiki");
 }
 
 const program = new Command();
@@ -40,7 +42,7 @@ let _engine: WikiEngine | null = null;
 function engine(): WikiEngine {
   if (!_engine) {
     const opts = program.opts();
-    _engine = new WikiEngine({ basePath: opts.dir });
+    _engine = new WikiEngine({ basePath: opts.dir, modelId: process.env.WIKI_MODEL_ID || undefined });
   }
   return _engine;
 }
@@ -55,7 +57,106 @@ function loadedSource(selector: string) {
   return byName.length === 1 ? byName[0] : null;
 }
 
+program
+  .command("connect [directory]")
+  .description("Print an MCP client configuration without loading files or changing client settings")
+  .action((directory?: string) => {
+    const source = directory ?? process.env.WIKI_SOURCE;
+    if (source && !statSync(resolve(source), { throwIfNoEntry: false })?.isDirectory()) {
+      console.error("Choose an existing Markdown directory.");
+      process.exitCode = 1;
+      return;
+    }
+    // Use the actual executable and installed server so desktop clients need no shell PATH setup.
+    const find = createRequire(import.meta.url);
+    let server: string;
+    try {
+      server = find.resolve("@llangtop/pwiki-mcp");
+      if (!existsSync(server) || !statSync(server).isFile() || !server.endsWith(".js")) throw new Error();
+    } catch {
+      console.error("Install @llangtop/pwiki-mcp alongside the CLI, or build the MCP workspace first.");
+      process.exitCode = 1;
+      return;
+    }
+    const env = {
+      WIKI_HOME: resolve(program.opts().dir),
+      ...(source ? { WIKI_SOURCE: resolve(source) } : {}),
+      ...(process.env.WIKI_MODELS_DIR ? { WIKI_MODELS_DIR: resolve(process.env.WIKI_MODELS_DIR) } : {}),
+      ...(process.env.WIKI_MODEL_ID ? { WIKI_MODEL_ID: process.env.WIKI_MODEL_ID } : {}),
+    };
+    console.log(JSON.stringify({ mcpServers: { pwiki: { command: process.execPath, args: [server], env } } }, null, 2));
+  });
+
 // ═══════════════ search ═══════════════
+
+program
+  .command("context [query]")
+  .alias("resume")
+  .description("Resume one project or retrieve current passages with citations")
+  .option("--source <source>", "Source ID, unique name or path")
+  .option("--path-prefix <path>", "Only this directory or file within the source")
+  .option("--budget <n>", "Maximum excerpt and decision characters", "3000")
+  .option("--limit <n>", "Maximum passages and decisions", "5")
+  .option("-k, --keyword", "Keyword only")
+  .option("-s, --semantic", "Semantic only")
+  .option("--json", "Return machine-readable context and document hashes")
+  .action(async (query, opts) => {
+    try {
+      const wiki = engine();
+      if (opts.semantic && query && !wiki.semanticEnabled) throw new Error("Semantic search is off. Use -k or run pwiki setup and pwiki refresh.");
+      const result = await wiki.context({
+        source: opts.source ?? process.env.WIKI_SOURCE, pathPrefix: opts.pathPrefix,
+        budget: Number(opts.budget), limit: Number(opts.limit), query,
+        mode: opts.keyword ? "keyword" : opts.semantic ? "semantic" : "hybrid",
+      });
+      if (opts.json) return console.log(JSON.stringify(result, null, 2));
+      const mode = result.mode === "hybrid" && !wiki.semanticEnabled ? "keyword only" : result.mode;
+      console.log(`${result.name}  ·  ${result.files} files  ·  ${mode}\nSource  ${result.sourceId}`);
+      for (const d of result.decisions) {
+        const label = d.state === "unchanged" ? "Source unchanged" : d.state === "review" ? "Review required" : "Source unavailable";
+        console.log(`\n${label}  ·  ${d.key}  ·  ${d.citation.path}#L${d.citation.startLine}-L${d.citation.endLine}`);
+        if (d.decision) console.log(d.decision);
+      }
+      if (result.suggestedFiles.length) console.log("\nStart here\n" + result.suggestedFiles.join("\n"));
+      for (const p of result.passages) {
+        const c = p.citation;
+        console.log(`\n${c.path}#L${c.startLine}-L${c.endLine}  ·  ${p.kind}\n${p.text}${p.truncated ? "…" : ""}`);
+      }
+      if (result.refresh.length) console.log(`\nSource changed or unavailable. Check the files and run pwiki refresh ${result.sourceId}.\n${result.refresh.join("\n")}`);
+      if (!result.files) console.log("\nNo indexed Markdown here. Check the path and run pwiki refresh.");
+      else if (query && !result.passages.length) console.log("\nNo verified passage found. Try fewer terms or check the source.");
+      if (result.truncated) console.log("\nSome context was omitted. Adjust --limit or --budget to read more.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const next = "Run pwiki status to check sources.";
+      if (opts.json) console.log(JSON.stringify({ error: message, next }));
+      else console.error(message, next);
+      process.exitCode = 1;
+    }
+  });
+
+program
+  .command("remember <key> <decision>")
+  .description("Save a reviewed project decision using a citation from pwiki context --json")
+  .requiredOption("--source <id>", "Source ID in the citation")
+  .requiredOption("--path <path>", "Source-relative Markdown path")
+  .requiredOption("--lines <start-end>", "Reviewed line range, e.g. 12-14")
+  .requiredOption("--hash <sha256>", "contentHash from the reviewed citation")
+  .option("--previous-revision <sha256>", "Revision of a decision you intend to replace")
+  .action((key, decision, opts) => {
+    try {
+      const lines = /^(\d+)-(\d+)$/.exec(opts.lines);
+      if (!lines) throw new Error("Use --lines START-END.");
+      const result = engine().remember({ key, decision, previousRevision: opts.previousRevision,
+        citation: { sourceId: opts.source, path: opts.path, contentHash: opts.hash,
+          startLine: Number(lines[1]), endLine: Number(lines[2]) },
+      });
+      console.log(`${result.saved ? "Saved" : "Already saved"}  ${result.areaId}\nVerify  pwiki resume --source ${opts.source}`);
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 1;
+    }
+  });
 
 program
   .command("search <query>")
@@ -74,21 +175,27 @@ program
     let hits;
     try {
       hits = await engine().search(query, mode, {
-        source: opts.source,
+        source: opts.source ?? process.env.WIKI_SOURCE,
         pathPrefix: opts.pathPrefix,
       });
     } catch (error: any) {
       console.error(`Search failed: ${error?.message ?? String(error)}`);
+      process.exitCode = 1;
       return;
     }
     if (!hits.length) { console.log(`No results for "${query}" (${mode})`); return; }
 
     const limit = opts.full ? 5 : 10;
     const page = Math.max(1, parseInt(opts.page) || 1);
-    const pageHits = hits.slice((page - 1) * limit, page * limit);
+    const { current: pageHits, refresh } = verifySearchPage(hits.slice((page - 1) * limit, page * limit));
 
     console.log(`"${query}" — ${hits.length} results (${mode})${hits.length > limit ? ` page ${page}` : ""}`);
     console.log("─".repeat(60));
+    if (refresh.length) {
+      for (const id of new Set(refresh.map(item => item.sourceId))) {
+        console.log(`Outdated excerpts withheld. Check the source and run pwiki refresh ${id}.`);
+      }
+    }
 
     for (let i = 0; i < pageHits.length; i++) {
       const h = pageHits[i];
@@ -123,8 +230,11 @@ program
       return;
     }
     if (!engine().addSource(abs)) { console.log(`Already loaded: ${abs}`); return; }
-    const count = await engine().loadSource(abs);
+    const count = await engine().loadSource(abs, { keywordOnly: true });
+    const id = loadedSource(abs)?.id;
     console.log(`Loaded ${count} .md files from ${abs}`);
+    if (count) console.log(`Try  pwiki context "your question" --source ${id} -k`);
+    console.log(`For semantic and hybrid retrieval, enable semantic search and run pwiki refresh ${id}.`);
   });
 
 program
@@ -144,8 +254,10 @@ program
 
 program
   .command("refresh [source]")
-  .description("Re-scan and rebuild index; source accepts an ID, unique name, or path")
-  .action(async (source?: string) => {
+  .description("Update changed Markdown and missing embeddings by source ID, unique name, or path")
+  .option("--full", "Rebuild all keyword postings, including unchanged documents")
+  .action(async (source, opts) => {
+    source ??= process.env.WIKI_SOURCE;
     if (source) {
       const resolved = loadedSource(source);
       if (!resolved) {
@@ -153,10 +265,12 @@ program
         process.exitCode = 1;
         return;
       }
-      const count = await engine().loadSource(resolved.path);
-      console.log(`Refreshed: ${count} files`);
+      const result = await engine().refreshSource(resolved.id, { full: opts.full });
+      console.log(`${resolved.name}  ·  ${result.files} files  ·  index ${result.index}`);
+      console.log(`${result.added} added, ${result.modified} modified, ${result.removed} removed, ${result.unchanged} unchanged`);
+      if (result.generatedChunks) console.log(`${result.generatedChunks} new embeddings`);
     } else {
-      const r = await engine().load();
+      const r = await engine().load({ full: opts.full });
       console.log(`Refreshed all: ${r.files} files from ${r.sources} sources`);
     }
   });
@@ -168,7 +282,7 @@ program
   .description("Read a wiki entry's full content")
   .option("--source <source>", "Source ID, unique name, or path")
   .action((path: string, opts: any) => {
-    const result = engine().readEntry(path, opts.source);
+    const result = engine().readEntry(path, opts.source ?? process.env.WIKI_SOURCE);
     if (!result) { console.log(`Not found: ${path}`); return; }
     console.log(`# ${result.entry.title}\n`);
     console.log(result.content);
@@ -277,8 +391,18 @@ program
   .command("status")
   .alias("info")
   .description("Show wiki status")
-  .action(() => {
+  .option("--json", "Return structured status and per-source coverage")
+  .option("--check [source]", "Read-only comparison with disk for one source ID, name or path")
+  .action(async (opts) => {
     const s = engine().status();
+    const changes = opts.check ? await engine().checkChanges(opts.check === true ? process.env.WIKI_SOURCE : opts.check) : undefined;
+    if (opts.json) return console.log(JSON.stringify({ ...s, changes }, null, 2));
+    if (changes) {
+      console.log(`${changes.sourceId}  ·  ${changes.added} added, ${changes.modified} modified, ${changes.removed} removed`);
+      for (const item of changes.changes) console.log(`  ${item.kind.padEnd(9)} ${item.path}`);
+      if (changes.omitted) console.log(`  … ${changes.omitted} more changes`);
+      if (changes.changes.length) console.log(`  Apply with pwiki refresh ${changes.sourceId}\n`);
+    }
     console.log(`Config:     ${s.configPath}`);
     console.log(`Sources:    ${s.sources.length}`);
     console.log(`Files:      ${s.files}`);
@@ -291,10 +415,12 @@ program
     console.log(`Last scan:  ${s.lastScan || "never"}`);
     if (s.sources.length) {
       console.log("\nSource shards:");
-      engine().sourceRefs.forEach((source, i) => {
-        console.log(`  ${i + 1}. ${source.id}  ${source.path}`);
+      s.sourceStates.forEach((source, i) => {
+        console.log(`  ${i + 1}. ${source.id}  ${source.path}  ·  ${source.files} files  ·  ${source.embeddedFiles} embedded`);
+        console.log(!source.available ? "     Reconnect this directory before refreshing." :
+          !source.files || source.needsRefresh ? `     pwiki refresh ${source.id}` : `     pwiki resume --source ${source.id}`);
       });
-    }
+    } else console.log("\nStart with  pwiki load <directory>  for immediate keyword search.");
   });
 
 // ═══════════════ semantic ═══════════════
@@ -518,7 +644,12 @@ program
 
     console.log("\nSetup complete! Now load your notes:");
     console.log("  pwiki load <directory>");
-    console.log("(load automatically generates embeddings)");
+    console.log("  pwiki refresh     # build embeddings for semantic and hybrid search");
   });
 
-program.parse();
+void program.parseAsync().catch(error => {
+  const message = error instanceof Error ? error.message : String(error);
+  if (process.argv.includes("--json")) console.log(JSON.stringify({ error: message }));
+  else console.error(message);
+  process.exitCode = 1;
+});

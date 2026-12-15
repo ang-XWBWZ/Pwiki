@@ -1,6 +1,6 @@
 {
   "name": "pwiki",
-  "version": "1.3.10",
+  "version": "1.4.0",
   "private": true,
   "description": "Wiki knowledge base — core engine, MCP server, and CLI",
   "workspaces": [
@@ -11,6 +11,8 @@
     "webpage"
   ],
   "scripts": {
+    "demo": "tsc -b cli mcp && node experiments/resume/demo.mjs",
+    "test": "npm run build && npm test -w @llangtop/pwiki-core && node --test mcp/test/agent.test.mjs experiments/resume/resume.test.mjs",
     "build": "npm run build -w @llangtop/pwiki-core && npm run build -w @llangtop/pwiki-cli && npm run build -w @llangtop/pwiki-mcp && npm run build -w @llangtop/pwiki-api && npm run build -w @llangtop/pwiki-webpage",
     "mcp": "npm run start -w @llangtop/pwiki-mcp",
     "cli": "npm run start -w @llangtop/pwiki-cli",

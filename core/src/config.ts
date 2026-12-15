@@ -153,7 +153,7 @@ function notifyBeforeHomeChange(nextHome: string): void {
 function ensureDirs(): void {
   // Knowledge areas are optional and are created lazily by the area manager.
   // Do not make ordinary Pwiki startup depend on a writable area directory.
-  for (const d of [wikiHome(), sourcesDir(), compiledDir(), modelsDir(), cacheDir()]) {
+  for (const d of [wikiHome(), sourcesDir(), compiledDir(), cacheDir()]) {
     if (!existsSync(d)) mkdirSync(d, { recursive: true });
   }
 }

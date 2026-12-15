@@ -1,6 +1,13 @@
 # @llangtop/pwiki-webpage
 
-`pwiki-webpage` 是浏览器页面适配器，和 `Pwiki/api` 分离：
+在浏览器中搜索、阅读和编辑本地 Markdown。需要 Node.js 22 或更高版本。服务启动后打开 [本机工作区](http://127.0.0.1:4317/)，无需另起 HTTP API 进程。
+
+```bash
+npm install -g @llangtop/pwiki-webpage@1.4.0
+pwiki-webpage
+```
+
+1.4.0 使用同版本 API 和 Core。需要保存或复核项目决策时，请使用 CLI 或 MCP。Web 与 HTTP 适配器分别维护。
 
 ```text
 Pwiki/core       领域能力和索引
@@ -81,7 +88,7 @@ BM25/向量维护的状态边界。编辑器的阅读、预览式编辑和源码
 
 页面的视觉方向参考 Obsidian 的公开插件/主题生态，而不是其未公开的桌面核心：
 文件树 + 搜索 + 阅读/编辑的三栏工作区、CSS 变量主题和显式用户操作。详情见
-[`Pwiki/api/README.md`](../api/README.md) 的借鉴边界。
+[`Pwiki/api/README.md`](https://github.com/ang-XWBWZ/Pwiki/blob/main/api/README.md) 的借鉴边界。
 
 ```bash
 npm run build -w @llangtop/pwiki-webpage
@@ -97,4 +104,4 @@ npm run start -w @llangtop/pwiki-webpage -- \
   --allow-source-management
 ```
 
-独立 API 服务的路由表和启动边界见 [`../api/README.md`](../api/README.md)。
+独立 API 服务的路由表和启动边界见 [API 使用说明](https://github.com/ang-XWBWZ/Pwiki/blob/main/api/README.md)。

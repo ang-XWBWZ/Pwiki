@@ -1,6 +1,13 @@
 # @llangtop/pwiki-api
 
-`pwiki-api` 是 Pwiki 的 HTTP API 平台适配器，目标是提供：
+`pwiki-api` 将本地知识库提供给浏览器和其他应用。需要 Node.js 22 或更高版本。启动后可在本机访问 [服务状态](http://127.0.0.1:4318/api/v1/status)。
+
+```bash
+npm install -g @llangtop/pwiki-api@1.4.0
+pwiki-api
+```
+
+1.4.0 通过 Core 对已变化的文档增量更新索引。项目决策的保存与复核由 Core、CLI 和 MCP 提供。HTTP 适配器的主要功能如下。
 
 - 面向浏览器的 HTTP API；
 - 搜索、目录浏览、条目阅读和 Markdown 管理所需的 JSON 接口；

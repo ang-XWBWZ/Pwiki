@@ -15,7 +15,8 @@ export interface LocalModelInfo {
 }
 
 let pipeline: any = null;
-let currentModelId: string = getCurrentModel().id;
+// Importing Core must not initialize the default home before --dir is parsed.
+let currentModelId = "";
 let initPromise: Promise<boolean> | null = null;
 let initError: string | null = null;
 let loadedVariant: string = "unknown";
@@ -96,7 +97,7 @@ export async function initialize(): Promise<boolean> {
   return initPromise;
 }
 
-export function isAvailable(): boolean { return pipeline !== null; }
+export function isAvailable(): boolean { return pipeline !== null && currentModelId === getCurrentModel().id; }
 
 export function downloadModel(modelId?: string): { ok: boolean; msg: string } {
   const m = modelId ? findModel(modelId) : getCurrentModel();
@@ -216,7 +217,7 @@ function embeddingOptions(model: ModelInfo = getCurrentModel()): { pooling: "mea
 }
 
 async function ensurePipeline(): Promise<any> {
-  if (pipeline) return pipeline;
+  if (isAvailable()) return pipeline;
   const ok = await initialize();
   if (!ok) throw new Error(`Embedder not initialized: ${initError || "unknown"}`);
   return pipeline;

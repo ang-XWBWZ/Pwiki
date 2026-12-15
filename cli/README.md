@@ -1,14 +1,40 @@
 # @llangtop/pwiki-cli
 
-Wiki 知识库终端命令行。
+在终端查询本地 Markdown、恢复项目决策、核对引用，并生成适合本机的 MCP 客户端配置。需要 Node.js 22 或更高版本。
 
 ## 安装
 
 ```bash
-npm i -g @llangtop/pwiki-cli
+npm install -g @llangtop/pwiki-cli@1.4.0 @llangtop/pwiki-mcp@1.4.0
+pwiki --version
 ```
 
 ## 命令
+
+只在终端使用时可以单独安装 CLI。`pwiki connect` 需要在同一安装环境中找到 MCP 包，命令只打印结果，不修改客户端。进入已有 Markdown 文档的目录后即可运行下面的示例。
+
+```bash
+pwiki connect .
+pwiki load .
+pwiki status --json
+pwiki context "项目如何构建" -k --source .
+pwiki resume --source .
+```
+
+加载后关键词立即可用。要启用语义和混合检索，执行 `pwiki setup` 后再执行 `pwiki refresh <ID>`。外部修改文件后也要刷新。默认搜索模式为 hybrid，语义关闭时仍可获得关键词结果。
+
+### 保存一次经过核实的决策
+
+先检查 `pwiki context "问题" --source <ID> --json` 返回的 `passages`。确认原文后从同一个 citation 复制 sourceId、path、行号和 contentHash。
+
+```bash
+pwiki remember verify "写入后回读并检查哈希" --source <ID> --path docs/guide.md --lines 12-14 --hash <contentHash>
+pwiki resume --source <ID> --json
+```
+
+替换已保存的决策时需要 `--previous-revision <revision>`。文件变化后，旧结论将标记为待检查。刷新无法自动认可原结论。详见 [MCP 项目上下文说明](https://github.com/ang-XWBWZ/Pwiki/blob/main/mcp/README.md#返回项目)。
+
+### 常用命令
 
 ```bash
 # 初始化
@@ -17,7 +43,9 @@ pwiki setup                        # 下载模型 + 启用语义
 # 数据源
 pwiki load <目录>                  # 加载
 pwiki unload                       # 查看 / 卸载
-pwiki refresh                      # 重建索引 + 生成向量
+pwiki status --check <ID>          # 只读查看增删改
+pwiki refresh <ID>                 # 更新变动文档，补齐已启用的向量
+pwiki refresh <ID> --full          # 完整重建关键词索引
 
 # 搜索（默认混合模式）
 pwiki search "关键词"              # 混合
@@ -62,6 +90,7 @@ pwiki info                         # status 的便捷别名
 | 变量 | 用途 |
 |------|------|
 | `WIKI_HOME` | 数据目录（默认 `~/.pwiki`） |
+| `WIKI_SOURCE` | connect、context、search 的默认数据源 |
 | `LLM_API_KEY` | LLM API Key |
 | `LLM_API_BASE` | 自定义 API 地址 |
 | `LLM_MODEL` | 自定义模型（默认 `deepseek-chat`） |

@@ -27,7 +27,7 @@ import { resolve, join } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
 import { wikiHome } from "../config.js";
 import { getChunkInfo } from "./store-vectors.js";
-import { getFileState } from "./file-manifest.js";
+import { getManifest, type FileManifest } from "./file-manifest.js";
 import type { FileEntry, KeywordEvidence, KeywordTermEvidence } from "./types.js";
 
 // ═══════════════ 类型 ═══════════════
@@ -95,18 +95,23 @@ const FIELD_WEIGHTS: Record<string, number> = {
 };
 
 /** 读取 LLM 编译字段 */
-function readCompiledFields(relPath: string, sourceId?: string): Record<string, string> | null {
+interface CompilationSnapshot {
+  manifest: FileManifest;
+  chunks?: ReturnType<typeof getChunkInfo>;
+}
+
+function readCompiledFields(relPath: string, sourceId?: string, snapshot?: CompilationSnapshot): Record<string, string> | null {
   const result: Record<string, string> = {};
 
   // 正文变更后，旧编译字段不能继续参与关键词排序。
-  const state = getFileState(relPath, sourceId);
+  const state = (snapshot?.manifest ?? getManifest(sourceId)).files[relPath];
   if (state && (
     !state.llmCompiled
     || (state.llmCompiledMd5 ?? state.md5) !== state.md5
   )) return null;
 
   // 1. 尝试从 chunkInfo[relPath###llm] 读取
-  const ci = getChunkInfo(sourceId);
+  const ci = snapshot ? snapshot.chunks ??= getChunkInfo(sourceId) : getChunkInfo(sourceId);
   const llmKey = `${relPath}###llm`;
   const llm = ci[llmKey];
   if (llm?.topic) result.topic = llm.topic;
@@ -144,8 +149,9 @@ export function buildBm25Index(
 ): Bm25Index {
   const entries = sourceEntries ?? Object.values(getIndex());
 
-  const index: Bm25Index = { version: BM25_INDEX_VERSION, N: 0, avgdl: 0, docs: {}, terms: {} };
-  for (const e of entries) addDocToIndex(e, index, sourceId);
+  const index: Bm25Index = { version: BM25_INDEX_VERSION, N: 0, avgdl: 0, docs: {}, terms: Object.create(null) };
+  const snapshot = { manifest: getManifest(sourceId) };
+  for (const e of entries) indexDocument(e, index, sourceId, snapshot);
 
   return index;
 }
@@ -157,6 +163,12 @@ export function addDocToIndex(
   entry: FileEntry,
   index: Bm25Index,
   sourceId?: string,
+): void {
+  indexDocument(entry, index, sourceId);
+}
+
+function indexDocument(
+  entry: FileEntry, index: Bm25Index, sourceId?: string, snapshot?: CompilationSnapshot,
 ): void {
   const raw = getDocContent(entry);
   // 先移除旧记录（如有）
@@ -193,7 +205,7 @@ export function addDocToIndex(
   if (tagTokens.length > 0) addFieldTerms("tags", tagTokens, entry.relPath, index, docTerms);
 
   // LLM compiled 字段: topic, concepts, aliases, normalizedText, keywords
-  const compiledFields = readCompiledFields(entry.relPath, sourceId);
+  const compiledFields = readCompiledFields(entry.relPath, sourceId, snapshot);
   if (compiledFields) {
     for (const [field, text] of Object.entries(compiledFields)) {
       if (!text) continue;
@@ -206,12 +218,9 @@ export function addDocToIndex(
   }
   doc.terms = [...docTerms];
 
-  // 重新计算 N/avgdl
-  const docs = Object.values(index.docs);
-  index.N = docs.length;
-  let total = 0;
-  for (const d of docs) total += d.len;
-  index.avgdl = index.N > 0 ? total / index.N : 0;
+  const total = Math.round(index.avgdl * index.N) + doc.len;
+  index.N++;
+  index.avgdl = total / index.N;
 }
 
 /**
@@ -394,9 +403,11 @@ function addFieldTerms(
   }
 
   for (const [term, aggregate] of terms) {
-    docTerms.add(term);
-    if (!index.terms[term]) index.terms[term] = { df: 0, postings: [] };
+    if (!Object.hasOwn(index.terms, term)) index.terms[term] = { df: 0, postings: [] };
     const termEntry = index.terms[term];
+    // DF counts documents, even when the term appears in several fields.
+    if (!docTerms.has(term)) termEntry.df++;
+    docTerms.add(term);
     termEntry.postings.push({
       docId,
       tf: aggregate.occurrences.size,
@@ -405,12 +416,12 @@ function addFieldTerms(
       positions: [...aggregate.positions].sort((a, b) => a - b),
       sources: [...aggregate.sources],
     });
-    termEntry.df = new Set(termEntry.postings.map(posting => posting.docId)).size;
   }
 }
 
 // SQLite 持久化位于独立模块；仅 type-import 本文件，避免运行时循环依赖。
 export {
+  applyBm25Changes,
   closeBm25Databases,
   hasBm25Index,
   readBm25Index,
@@ -506,8 +517,8 @@ export function getDocTokens(entry: FileEntry): string[] | null {
  * 获取文档文本内容
  */
 function getDocContent(entry: FileEntry): string | null {
-  let content = getContent(entry.relPath, entry.sourceDir);
-  if (content) return content;
+  const content = getContent(entry.relPath, entry.sourceDir, entry.contentHash);
+  if (content !== undefined) return content;
   const fullPath = resolve(entry.sourceDir, entry.relPath);
   if (!existsSync(fullPath)) return null;
   try { return readFileSync(fullPath, "utf-8"); } catch { return null; }

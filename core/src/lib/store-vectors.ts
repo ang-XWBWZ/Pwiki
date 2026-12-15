@@ -78,28 +78,27 @@ export function setChunkInfo(
 // ---- 单条删除 ----
 
 export function removeEmbedding(relPath: string, sourceId?: string): void {
-  const emb = getEmbeddings(sourceId);
-  const chunkInfo = getChunkInfo(sourceId);
-  let removed = false;
-  if (emb[relPath]) { delete emb[relPath]; removed = true; }
-  for (const key of Object.keys(emb)) {
-    if (key.startsWith(`${relPath}###`)) { delete emb[key]; removed = true; }
-  }
-  for (const key of Object.keys(chunkInfo)) {
-    if (key === relPath || key.startsWith(`${relPath}###`)) {
-      delete chunkInfo[key];
-      removed = true;
+  removeEmbeddings([relPath], sourceId);
+}
+
+export function removeEmbeddings(paths: string[], sourceId?: string): void {
+  if (!paths.length) return;
+  const snapshot = readRaw(sourceId);
+  if (!snapshot) return;
+  const targets = new Set(paths);
+  let dirty = false;
+  for (const group of [snapshot.entries, snapshot.chunkInfo ?? {}]) {
+    for (const key of Object.keys(group)) {
+      const path = key.replace(/###(?:\d+|llm\d*)$/, "");
+      if (targets.has(path)) {
+        delete group[key];
+        dirty = true;
+      }
     }
   }
-  if (removed) {
-    const prev = readRaw(sourceId);
-    setVectorData({
-      model: prev?.model ?? "unknown",
-      dim: prev?.dim ?? 0,
-      entries: emb,
-      chunkInfo,
-      centroid: computeCentroid(emb) ?? undefined,
-    }, sourceId);
+  if (dirty) {
+    snapshot.centroid = computeCentroid(snapshot.entries) ?? undefined;
+    setVectorData(snapshot, sourceId);
   }
 }
 
@@ -135,15 +134,30 @@ export function clearCentroid(sourceId?: string): void {
 
 // ---- 统计 ----
 
-export function vectorsStats(sourceId?: string): { embeddings: number; centroid: boolean; model?: string; dim?: number } {
+export function hasAllChunks(emb: EmbeddingData["entries"], path: string, count: number, dim?: number) {
+  if (!Number.isSafeInteger(count) || count < 1) return false;
+  for (let i = 0; i < count; i++) {
+    const vector = emb[`${path}###${i}`];
+    if (!vector?.length || (dim !== undefined && vector.length !== dim)) return false;
+  }
+  return true;
+}
+
+export function vectorsStats(sourceId?: string, indexed?: Map<string, number>) {
   const prev = readRaw(sourceId);
   const emb = prev?.entries ?? {};
-  return { embeddings: Object.keys(emb).length, centroid: !!prev?.centroid, model: prev?.model, dim: prev?.dim };
+  let coveredFiles = 0;
+  if (indexed) {
+    for (const [path, count] of indexed) {
+      if (hasAllChunks(emb, path, count, prev?.dim)) coveredFiles++;
+    }
+  }
+  return { embeddings: Object.keys(emb).length, coveredFiles, centroid: !!prev?.centroid, model: prev?.model, dim: prev?.dim };
 }
 
 // ---- 内部 ----
 
-function readRaw(sourceId?: string): EmbeddingData | null {
+export function readRaw(sourceId?: string): EmbeddingData | null {
   try {
     const p = vectorFile(sourceId);
     if (existsSync(p)) return JSON.parse(readFileSync(p, "utf-8")) as EmbeddingData;

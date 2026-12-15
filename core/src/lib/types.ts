@@ -51,6 +51,8 @@ export interface SearchShardScope {
 
 /** 索引中的单个文件条目 */
 export interface FileEntry {
+  /** Digest of the indexed Markdown. Older indexes gain this on refresh. */
+  contentHash?: string;
   title: string;
   tags: string[];
   sourceDir: string;
@@ -216,7 +218,18 @@ export interface EmbeddingData {
 }
 
 /** Wiki 状态快�?*/
+export interface SourceStatus extends SourceRef {
+  available: boolean;
+  indexed: boolean;
+  files: number;
+  hashedFiles: number;
+  embeddedFiles: number;
+  embeddings: number;
+  needsRefresh: boolean;
+}
+
 export interface WikiStatus {
+  sourceStates: SourceStatus[];
   configPath: string;
   sources: string[];
   files: number;

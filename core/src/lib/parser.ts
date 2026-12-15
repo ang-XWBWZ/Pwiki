@@ -5,6 +5,10 @@
 import { readFileSync, statSync } from "node:fs";
 import { relative, basename } from "node:path";
 import type { FileEntry } from "./types.js";
+import { createHash } from "node:crypto";
+
+export const markdownHash = (text: string): string =>
+  createHash("sha256").update(text, "utf8").digest("hex");
 
 /**
  * 解析单个 .md 文件为 FileEntry
@@ -16,9 +20,10 @@ export function parseFileEntry(
   root: string,
   filePath: string,
   mtime?: string,
+  text?: string,
 ): FileEntry | null {
   try {
-    const raw = readFileSync(filePath, "utf-8");
+    const raw = text ?? readFileSync(filePath, "utf-8");
     const relPath = relative(root, filePath).replace(/\\/g, "/");
     let title = basename(filePath, ".md");
     const tags: string[] = [];
@@ -56,7 +61,7 @@ export function parseFileEntry(
 
     const finalMtime = mtime ?? statSync(filePath).mtime.toISOString();
 
-    return { title, tags, sourceDir: root, relPath, mtime: finalMtime };
+    return { title, tags, sourceDir: root, relPath, contentHash: markdownHash(raw), mtime: finalMtime };
   } catch {
     return null;
   }

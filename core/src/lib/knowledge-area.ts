@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import type { Stats } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { knowledgeAreasDir } from "../config.js";
+import { knowledgeAreasDir, wikiHome } from "../config.js";
 
 export interface KnowledgeAreaSummary {
   /** Canonical area ID without the .md suffix. */
@@ -71,9 +71,16 @@ export function normalizeKnowledgeAreaId(value: string): string {
   return parts.join("/");
 }
 
-export function listKnowledgeAreas(): KnowledgeAreaSummary[] {
+export function listKnowledgeAreas(directory?: string): KnowledgeAreaSummary[] {
+  if (!existsSync(join(wikiHome(), "areas"))) return [];
   const root = safeRoot();
-  return walkAreas(root, "").sort((a, b) => a.id.localeCompare(b.id));
+  const prefix = directory ? normalizeKnowledgeAreaId(directory) : "";
+  if (prefix) {
+    const path = join(root, prefix);
+    assertSafeExistingDirectoryChain(path, root);
+    if (!statOrNull(path)) return [];
+  }
+  return walkAreas(root, prefix).sort((a, b) => a.id.localeCompare(b.id));
 }
 
 export function readKnowledgeArea(areaId: string): KnowledgeAreaFile | null {

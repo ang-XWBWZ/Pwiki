@@ -1,7 +1,7 @@
-// store-config.ts �?config.json 持久化层
+// store-config.ts — config.json 持久化层
 //
-// 管理: 数据源列�?/ 语义开�?/ 模型选择 / lastScan
-// 不包含文件索引（已拆�?store-index.ts�?
+// 管理数据源列表、语义开关、模型选择与 lastScan
+// 文件索引由 store-index.ts 管理
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { configFile, wikiHome } from "../config.js";
 
@@ -14,28 +14,28 @@ interface WikiConfig {
   lastScan: string;
 }
 
-const DEFAULT: WikiConfig = {
+const defaults = (): WikiConfig => ({
   sources: [],
   semanticEnabled: false,
   currentModelId: "bge-base-zh-v1.5",
   lastScan: "",
-};
+});
 
 // ---- 核心读写 ----
 
 export function readConfig(): WikiConfig {
   try {
     const p = configFile();
-    if (existsSync(p)) return { ...DEFAULT, ...JSON.parse(readFileSync(p, "utf-8")) };
+    if (existsSync(p)) return { ...defaults(), ...JSON.parse(readFileSync(p, "utf-8")) };
   } catch { /* ignore */ }
-  return { ...DEFAULT };
+  return defaults();
 }
 
 export function writeConfig(c: WikiConfig): void {
   writeFileSync(configFile(), JSON.stringify(c, null, 2), "utf-8");
 }
 
-// ---- 数据�?----
+// ---- 数据源 ----
 
 export function getSources(): string[] {
   return readConfig().sources;
@@ -49,7 +49,7 @@ export function addSource(absPath: string): boolean {
   return true;
 }
 
-/** 移除数据�?�?返回被移除的路径，未找到返回 null */
+/** 移除数据源，返回被移除的路径，未找到返回 null */
 export function removeSource(target: string): string | null {
   const c = readConfig();
   const idx = c.sources.findIndex(
@@ -74,7 +74,7 @@ export function setLastScan(iso: string): void {
   writeConfig(c);
 }
 
-// ---- 语义开�?----
+// ---- 语义开关 ----
 
 export function getSemanticEnabled(): boolean {
   return readConfig().semanticEnabled;

@@ -14,6 +14,8 @@ import {
   setChunkInfo,
   setCentroid,
   setVectorData,
+  readRaw,
+  hasAllChunks,
 } from "./store-vectors.js";
 import { getCurrentModel } from "./model-registry.js";
 import { initialize, isAvailable, embed } from "./embedder.js";
@@ -176,8 +178,10 @@ export async function generateEmbeddings(
   const model = getCurrentModel();
   const maxEmbedLen = Math.floor(model.maxTokens * 2); // 浼扮畻瀛楃涓婇檺锛堜腑瑗挎贩鍚堜繚瀹堝€硷級
 
-  const existing = getEmbeddings(sourceId);
-  const chunkInfo = getChunkInfo(sourceId);
+  const snapshot = readRaw(sourceId);
+  const compatible = snapshot?.model === model.hfRepo && snapshot.dim === model.dim;
+  const existing = compatible ? snapshot.entries : {};
+  const chunkInfo = compatible ? snapshot.chunkInfo ?? {} : {};
 
   let generated = 0;
   let committedFiles = 0;
@@ -186,15 +190,17 @@ export async function generateEmbeddings(
     patch: Parameters<typeof updateFileStates>[0][number]["patch"];
   }> = [];
   // 按文件分组，实现文件级 all-or-nothing
+  const manifest = getManifest(sourceId);
   for (const entry of entries) {
     const fullPath = resolve(sourceDir, entry.relPath);
 
     let currentContent: string;
     try { currentContent = readFileSync(fullPath, "utf-8"); } catch { continue; }
 
-    const manifest = getManifest(sourceId);
     const detection = detectFileChange(entry.relPath, currentContent, manifest);
-    if (!detection.changed) continue;
+    const state = manifest.files[entry.relPath];
+    if (!detection.changed && state?.hasSemanticVectors &&
+        hasAllChunks(existing, entry.relPath, state.astChunkCount, model.dim)) continue;
 
     const chunks = await extractChunks(fullPath, entry.relPath, entry.title, maxEmbedLen);
 
@@ -209,7 +215,7 @@ export async function generateEmbeddings(
       const previousVector = existing[ch.key];
       const previousInfo = chunkInfo[ch.key];
       try {
-        if (previousVector && previousInfo?.contentMd5 === contentMd5) {
+        if (previousVector?.length === model.dim && previousInfo?.contentMd5 === contentMd5) {
           tempVectors[ch.key] = previousVector;
         } else {
           tempVectors[ch.key] = await embed(ch.embedText);

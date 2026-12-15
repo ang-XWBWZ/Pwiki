@@ -1,13 +1,13 @@
 # @llangtop/pwiki-core
 
-Wiki 知识库搜索引擎。供 `pwiki-cli` 和 `pwiki-mcp` 调用，也可作为库直接引用。
+Pwiki 的本地 Markdown 索引、检索与项目记忆引擎。Core、CLI、MCP 和应用适配器共享同一份知识源。1.4.0 增加带行号和文档哈希的项目上下文、决策复核、变动预览和增量刷新。
 
 ## 安装
 
 需要 Node.js 22 或更高版本。
 
 ```bash
-npm i @llangtop/pwiki-core
+npm install @llangtop/pwiki-core@1.4.0
 ```
 
 ## 用法
@@ -15,28 +15,50 @@ npm i @llangtop/pwiki-core
 ```typescript
 import { WikiEngine } from "@llangtop/pwiki-core";
 
-const engine = new WikiEngine({ basePath: "~/.pwiki" });
+const engine = new WikiEngine(); // WIKI_HOME 或当前用户的 ~/.pwiki
 
 // 加载数据源
-engine.addSource("/path/to/notes");
-await engine.loadSource("/path/to/notes");
+const directory = "/path/to/notes";
+engine.addSource(directory);
+await engine.loadSource(directory, { keywordOnly: true });
+const [source] = engine.sourceRefs.filter(item => item.path === directory);
+if (!source) throw new Error("Choose an existing absolute Markdown directory.");
+const keywords = await engine.search("部署流程", "keyword", { source: source.id });
 
-// 搜索（keyword | semantic | hybrid）
-const hits = await engine.search("部署流程", "hybrid");
+// 加载后关键词立即可用。语义和混合检索需要先启用模型并刷新。
+const enabled = await engine.enableSemantic("bge-base-zh-v1.5");
+if (!enabled.ok) throw new Error(enabled.msg);
+await engine.refreshSource(source.id);
 
 // 限定到物理数据源分片和源内路径。无结果时不会回退全局。
-const [source] = engine.sourceRefs;
 const scopedHits = await engine.search("部署流程", "hybrid", {
   source: source.id,
   pathPrefix: "技术",
 });
 
 // 搜索结果携带 sourceId；读取时继续传入，避免同名相对路径歧义。
-const { entry, content } = engine.readEntry(
-  scopedHits[0].relPath,
-  scopedHits[0].sourceId,
-);
+const top = scopedHits[0];
+if (top) console.log(engine.readEntry(top.relPath, top.sourceId)?.content);
 ```
+
+### Project context
+
+Use one registered source per brief. If there is only one source, the selector can be omitted. With no query, the result includes saved decisions, review states and suggested files. The default budget covers 3000 UTF-16 code units of passages and decision text.
+
+```ts
+const result = await engine.context({ source: source.id, query: "部署流程", budget: 1500 });
+const passage = result.passages[0];
+// Call only after the user has reviewed the passage and supplied a decision.
+function saveDecision(approvedDecision: string) {
+  if (!passage) throw new Error("Choose a cited passage first.");
+  return engine.remember({ key: "deployment", decision: approvedDecision, citation: passage.citation });
+}
+const overview = await engine.context({ source: source.id });
+```
+
+The source file is re-read and checked against its indexed SHA-256 before quotation. An older index without hashes needs a refresh. A changed or missing source suppresses the saved decision in the overview. Replacing a decision requires its previous revision. The check is optimistic and does not lock other processes. Run separate wiki homes in separate processes when serving them concurrently.
+
+Use `await engine.checkChanges(source.id)` to compare the selected directory with its index without updating stored data or cached text. `await engine.refreshSource(source.id)` applies changed postings and deletions in one SQLite transaction. The returned report includes counts, up to 20 changed paths, the index operation and generated chunk count. Use `{ full: true }` for a complete keyword rebuild after changing the tokenizer. Both paths read the Markdown contents, including files whose timestamps were preserved. Symbolic links are skipped.
 
 ### Dedicated knowledge areas
 
@@ -86,7 +108,6 @@ CRUD 写操作使用已加载的数据源路径；未注册的数据源不会被
 
 ```typescript
 const engine = new WikiEngine({
-  basePath: "~/.pwiki",
   backgroundEmbeddings: true,
 });
 

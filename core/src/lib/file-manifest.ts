@@ -94,6 +94,29 @@ export function removeFileState(relPath: string, sourceId?: string): void {
   setManifest(m, sourceId);
 }
 
+/** Invalidate changed derivatives and retire removed files with one manifest write. */
+export function reconcileManifest(
+  changed: { relPath: string; content: string }[], removed: string[], sourceId: string,
+): void {
+  const manifest = getManifest(sourceId);
+  let dirty = false;
+  for (const path of removed) {
+    if (manifest.files[path]) {
+      delete manifest.files[path];
+      dirty = true;
+    }
+  }
+  for (const { relPath, content } of changed) {
+    const state = manifest.files[relPath];
+    if (!state) continue;
+    const md5 = computeMD5(content);
+    if (state.md5 === md5) continue;
+    Object.assign(state, changedContentState(content, md5, state));
+    dirty = true;
+  }
+  if (dirty) setManifest(manifest, sourceId);
+}
+
 // ---- 变更检测 ----
 
 /** 变更检测结果 */
@@ -142,17 +165,20 @@ export function markFileContentChanged(
   sourceId?: string,
 ): string {
   const currentMd5 = computeMD5(currentContent);
-  const previousSemanticMd5 = semanticMd5(getFileState(relPath, sourceId)) ?? "";
-  updateFileState(relPath, {
+  updateFileState(relPath, changedContentState(currentContent, currentMd5, getFileState(relPath, sourceId)), sourceId);
+  return currentMd5;
+}
+
+function changedContentState(currentContent: string, currentMd5: string, previous?: FileManifestEntry) {
+  return {
     md5: currentMd5,
-    semanticMd5: previousSemanticMd5,
+    semanticMd5: semanticMd5(previous) ?? "",
     fileSize: Buffer.byteLength(currentContent, "utf-8"),
     llmCompiled: false,
     llmCompiledAt: undefined,
     compilingSince: undefined,
     hasSemanticVectors: false,
-  }, sourceId);
-  return currentMd5;
+  };
 }
 
 // ---- MD5 ----

@@ -1,1344 +1,153 @@
 # Pwiki
 
-> Local-first Markdown knowledge engine with BM25F, semantic retrieval, RRF hybrid search, Cross-Encoder reranking, MCP, HTTP API and Web management.
+**本地 Markdown 知识库，让人和 AI Agent 在下一次会话里接着工作。**
 
-Pwiki 是一个面向本地 Markdown 知识的检索与管理引擎。
+Pwiki 让你从项目文档里找出原文，带着文件、行号和内容哈希保存一项决策。换一个 Agent，或几个月后重启项目，都能重新查看依据。如果引用的文档发生变化，Pwiki 会把这项决策标记为待复核，暂时隐藏原结论。
 
-它提供完整的关键词检索、向量检索、Hybrid Retrieval、Chunk 级读取、知识条目 CRUD、Source 隔离，以及 CLI、MCP、HTTP API 和 Web 多种访问方式。
+[快速安装](#快速安装) · [接入 Agent](#接入-agent) · [命令行](cli/README.md) · [MCP 工具](mcp/README.md) · [引擎与架构](docs/engine.md) · [测试与性能](experiments/resume/README.md)
 
-核心搜索默认不依赖云服务，Embedding 与可选 Reranker 均可使用本地 ONNX 模型运行。
+> Pwiki is a local-first Markdown knowledge engine for people and AI agents. Search your own files, cite the relevant lines, and carry reviewed decisions across sessions.
 
----
+## 1.4.0 更新
 
-# Architecture
+- **接入更简单**　`pwiki connect` 生成使用绝对路径的 MCP 配置。指定 `WIKI_SOURCE` 后，服务在连接时同步该目录的关键词索引。
+- **跨会话恢复**　`wiki_context` 返回项目概览或带引用的检索结果。`wiki_remember` 将用户确认过的决策和依据保存到独立 Markdown 文件。
+- **可核对的来源**　关键词预览优先展示匹配权重更高的原文。CLI 和 MCP 在展示结果前检查文件，隐藏已过期的预览。
+- **增量刷新**　按正文哈希识别新增、修改和删除。可以先只读检查变动，再更新索引。向量覆盖率按文档统计。
+- **升级提示**　从 1.3.x 升级后，已有知识源可运行一次 `pwiki refresh` 补齐正文哈希。使用 `WIKI_SOURCE` 的 MCP 服务会在连接时同步关键词索引。使用语义检索时仍需刷新向量。
 
-```text
-                       ┌──────────────────┐
-                       │     Web UI       │
-                       └────────┬─────────┘
-                                │ HTTP
-                       ┌────────▼─────────┐
-                       │    Pwiki API     │
-                       └────────┬─────────┘
-                                │
-        ┌───────────────────────┼──────────────────────┐
-        │                       │                      │
-   ┌────▼─────┐           ┌─────▼────┐          ┌─────▼────┐
-   │   CLI    │           │   MCP    │          │ Node API │
-   └────┬─────┘           └─────┬────┘          └─────┬────┘
-        │                       │                      │
-        └───────────────────────┼──────────────────────┘
-                                ▼
-                    ┌──────────────────────┐
-                    │      WikiEngine      │
-                    │                      │
-                    │ Parser / CRUD        │
-                    │ Source Management    │
-                    │ Search Pipeline      │
-                    │ Index Maintenance    │
-                    └──────────┬───────────┘
-                               │
-              ┌────────────────┼─────────────────┐
-              ▼                ▼                 ▼
-        BM25 SQLite       Vector Store       Manifest
+## 快速安装
+
+需要 Node.js 22 或更高版本。将 CLI 和 MCP 安装在同一个 Node.js 环境中。
+
+```bash
+npm install -g @llangtop/pwiki-cli@1.4.0 @llangtop/pwiki-mcp@1.4.0
+pwiki --version
 ```
 
-当前仓库由五个 workspace 组成：
+进入一个已经包含 Markdown 文档的项目目录，试着找出项目是如何构建的。
 
-```text
-Pwiki/
-├── core/
-├── cli/
-├── mcp/
-├── api/
-└── webpage/
+```bash
+pwiki load .
+pwiki search "构建" -k
+pwiki context "项目如何构建" -k --source .
+pwiki resume --source .
 ```
 
-| Package                   | Purpose                        |
-| ------------------------- | ------------------------------ |
-| `@llangtop/pwiki-core`    | 核心索引、检索、Source 与 Markdown CRUD |
-| `@llangtop/pwiki-cli`     | 命令行客户端                         |
-| `@llangtop/pwiki-mcp`     | MCP Server                     |
-| `@llangtop/pwiki-api`     | HTTP API Adapter               |
-| `@llangtop/pwiki-webpage` | Web 管理端                        |
+**加载后立即可用关键词检索。** 这一步不需要 API Key，也无需下载模型。若有多个项目，给 `context` 和 `resume` 指定 `--source`，可使用目录路径、唯一名称或 `pwiki status` 列出的 ID。
 
-## Dedicated knowledge areas
-
-Pwiki also maintains optional domain-context Markdown files under
-`<WIKI_HOME>/areas/<areaId>.md`. They are separate from loaded Markdown sources:
-external callers can create, read, and replace them through the Core API, CLI,
-MCP, or HTTP adapter, while normal source indexing, BM25, embeddings, and the
-query flow remain unchanged.
-
-```text
-pwiki area write ami/dlms --file ./ami-dlms-context.md
-pwiki area read ami/dlms
-```
-
-The area file is a maintained knowledge entry point for an external Agent or
-LLM workflow. Its replacement operation is atomic and limited to the dedicated
-`areas` directory; it does not run an internal Agent Loop.
-
----
-
-# Retrieval Pipeline
-
-Pwiki 当前支持三种检索模式：
-
-```text
-keyword
-semantic
-hybrid
-```
-
-默认使用 Hybrid Retrieval。
-
-完整链路：
-
-```text
-Query
- │
- ├─────────────────────────────┐
- │                             │
- ▼                             ▼
-Tokenizer                 Embedding Model
- │                             │
- ▼                             ▼
-BM25F Retrieval          Vector Retrieval
- │                             │
- └──────────────┬──────────────┘
-                ▼
-          Raw Candidates
-                │
-                ▼
-               RRF
-                │
-                ▼
-       Hybrid Candidate Set
-                │
-        optional│
-                ▼
-        Cross-Encoder
-                │
-                ▼
-            SearchHit[]
-```
-
-一个重要设计是：
-
-**candidate retrieval 与最终展示阈值分离。**
-
-Semantic 或 Keyword 阶段产生的候选不会因为单路展示阈值提前被丢弃，Hybrid 融合直接使用 raw candidates。
-
-这样可以避免某个单独 Retriever 认为“分数不够高”的结果，在 RRF 融合之前就永远消失。
-
----
-
-# BM25 / BM25F
-
-Keyword Retrieval 使用倒排索引。
-
-当前索引数据存储于：
-
-```text
-bm25.sqlite3
-```
-
-而不是查询时扫描全部 Markdown。
-
-正常搜索只读取查询 token 对应的 postings。
-
-字段权重：
-
-```text
-title     3.0
-path      2.5
-tags      1.8
-body      1.0
-```
-
-因此标题、文件路径和标签中的关键词会获得更高权重。
-
----
-
-## Engineering-aware Tokenizer
-
-普通 whitespace tokenizer 对代码知识效果很差，因此 Pwiki 对工程文本进行了额外拆分。
-
-支持：
-
-```text
-snake_case
-camelCase
-PascalCase
-kebab-case
-dot.path
-slash/path
-```
-
-例如：
-
-```text
-finish_reason
-```
-
-可以产生：
-
-```text
-finish
-reason
-finish_reason
-```
-
-搜索：
-
-```text
-finish reason
-```
-
-仍然可以命中。
-
-例如：
-
-```text
-LLM_API_BASE
-```
-
-搜索：
-
-```text
-api base
-```
-
-也可以匹配。
-
-这对：
-
-* API 参数；
-* Java / TypeScript 标识符；
-* 环境变量；
-* 配置键；
-* 文件路径；
-* 类名；
-* 方法名；
-
-尤其重要。
-
-中文则使用额外的 2-gram 处理以改善短词和连续文本检索。
-
----
-
-# Semantic Retrieval
-
-Semantic Search 使用 Embedding 对 Chunk 建立向量表示。
-
-默认模型：
-
-```text
-bge-base-zh-v1.5
-```
-
-模型使用本地 ONNX runtime 执行。
-
-初始化：
+### 启用语义和混合检索
 
 ```bash
 pwiki setup
+pwiki refresh .
+pwiki search "怎样从上次的工作继续" -s --source .
+pwiki search "怎样从上次的工作继续" --source .
 ```
 
-模型缓存目录：
+`setup` 准备并启用本地模型。每次 `load` 新目录后，执行 `refresh` 生成向量，再使用语义或混合检索。CLI 和 MCP 默认请求 hybrid。语义功能关闭时仍可返回关键词结果。可选的 Cross-Encoder 精排默认关闭。
 
-```text
-~/.pwiki/models
-```
+## 接入 Agent
 
-也可以通过：
-
-```text
-WIKI_MODELS_DIR
-```
-
-覆盖。
-
-Semantic Search 可以单独启停：
+在希望接入的项目目录执行下面的命令。
 
 ```bash
-pwiki semantic on
-pwiki semantic off
+pwiki connect .
 ```
 
-用户自行准备的 Transformers.js ONNX 模型可以注册到当前 `WIKI_HOME`：
+把输出中的 `pwiki` 条目合并到客户端的 `mcpServers`，然后重新连接。命令只打印配置，不写入客户端设置，也不会复制 LLM 密钥。如果项目尚未确定，省略目录，等连接后再调用 `wiki_load`。
 
-```bash
-pwiki model-register ~/.pwiki/models/qwen3-local \
-  --id qwen3-local-q8 \
-  --dim 1024 \
-  --max-tokens 8192 \
-  --pooling last_token \
-  --dtype q8 \
-  --query-instruction "Given a search query, retrieve relevant technical knowledge"
-```
+| 任务 | 调用 | 结果 |
+| --- | --- | --- |
+| 首次连接 | `wiki_status` | 查看可用来源、索引状态、向量覆盖率和下一步 |
+| 恢复项目 | `wiki_context`，省略 query | 查看已保存的决策、待复核项和推荐入口 |
+| 查证一个问题 | `wiki_context`，传入 query | 获得带有 sourceId、path、行号和 contentHash 的段落 |
+| 扩大查找范围 | `wiki_search`，再用 `wiki_read_entry` 或 `wiki_read_chunk` | 查看更多候选和原文 |
+| 保存决策 | `wiki_remember`，传入 key、decision 和原样复制的 citation | 保存经用户确认的结论、理由和引用 |
+| 检查外部编辑 | `wiki_status`，传入 `checkChanges: true` | 只读列出变动，再按需执行 `wiki_refresh` |
 
-注册信息保存在 `<WIKI_HOME>/embedding-models.json`。模型目录必须包含
-`config.json`、tokenizer 配置以及所选 dtype 对应的 `onnx/model_*.onnx`。
-
----
-
-# Hybrid Search
-
-默认搜索模式：
-
-```bash
-pwiki search "query"
-```
-
-等价于：
-
-```text
-BM25 candidates
-       +
-Semantic candidates
-       ↓
-      RRF
-```
-
-RRF 用于融合两套评分空间。
-
-这样不需要直接比较：
-
-```text
-BM25 score
-```
-
-与：
-
-```text
-cosine similarity
-```
-
-这种本身没有统一数值语义的分数。
-
----
-
-# Cross-Encoder Reranker
-
-Pwiki 支持在 Hybrid Retrieval 后增加可选 Cross-Encoder。
-
-默认关闭。
-
-```bash
-pwiki reranker on
-```
-
-搜索链路变为：
-
-```text
-BM25
-   \
-    → RRF → Top-K candidates → Cross-Encoder → Final results
-   /
-Vector
-```
-
-默认逻辑模型：
-
-```text
-BAAI/bge-reranker-base
-```
-
-运行时使用兼容 ONNX 发行版。
-
-可配置：
-
-```bash
-pwiki reranker on \
-  --input-top-k 30 \
-  --output-top-k 10 \
-  --batch-size 8
-```
-
-配置示例：
+例如，Agent 可以先调用 `wiki_context`，将下列对象作为参数。单个知识源或已配置默认目录时可以省略 source。
 
 ```json
 {
-  "reranker": {
-    "enabled": false,
-    "model": "BAAI/bge-reranker-base",
-    "dtype": "int8",
-    "inputTopK": 20,
-    "outputTopK": 10,
-    "maxLength": 512,
-    "batchSize": 8
-  }
+  "query": "如何验证领域知识文件已经写入？",
+  "budget": 3000,
+  "limit": 5
 }
 ```
 
-Reranker 只处理 Hybrid 已经召回的少量候选。
+`budget` 约束原文和决策正文合计的 UTF-16 长度，元数据另计。只在指定目录内查找时，使用 `source` 和 `pathPrefix`。限定检索不会自动退回其他来源。
 
-不会对整个知识库执行 Cross-Encoder 推理。
+### 决策如何复核
 
-模型不可用时，搜索明确退回原始 RRF 排序。
+| 状态 | 含义 |
+| --- | --- |
+| `unchanged` | 引用文件与记录时的正文哈希一致，显示保存的决策 |
+| `review` | 文件内容已变，隐藏旧结论并保留原引用 |
+| `unavailable` | 文件已移动、删除或暂时不可读，等待核实来源 |
 
----
+每条决策关联一份文档。核对的是整份文件，即使只改动无关段落也可能触发复核。其他资料发生变化时，仍需自行判断原结论是否适用。刷新索引不会自动通过复核。确认替换已有记录时，传入最新引用和旧记录的 `revision` 作为 `previousRevision`。
 
-# Chunk-level Retrieval
+更多示例见 [MCP 使用指南](mcp/README.md) 和 [CLI 命令参考](cli/README.md)。
 
-Pwiki 的搜索结果不只返回文件。
-
-SearchHit 可以携带：
-
-```text
-sourceId
-relPath
-chunkIndex
-headingPath
-startLine
-endLine
-```
-
-例如一个搜索结果可以定位到：
-
-```text
-docs/dlms/security.md
-  └── Security Setup
-      └── Invocation Counter
-
-lines 138-172
-chunk 7
-```
-
-因此 Agent 不需要：
-
-```text
-search
-↓
-read entire 800-line document
-↓
-自己再次定位
-```
-
-而可以：
-
-```text
-search
-↓
-wiki_read_chunk
-```
-
-或者：
-
-```text
-search
-↓
-wiki_read_context
-```
-
-直接读取命中块及其前后文。
-
-MCP 提供：
-
-```text
-wiki_read_entry
-wiki_read_chunk
-wiki_read_context
-```
-
-这也是 Pwiki 面向 Agent 场景时比较核心的一层。
-
----
-
-# Source Sharding
-
-Pwiki 支持同时加载多个知识目录。
-
-每个目录注册为一个独立 Source：
-
-```text
-Source
-├── sourceId
-├── rootPath
-├── index
-├── BM25 database
-├── vectors
-└── manifest
-```
-
-数据结构：
-
-```text
-~/.pwiki/
-└── sources/
-    ├── source-A/
-    │   ├── index.json
-    │   ├── bm25.sqlite3
-    │   ├── vectors.json
-    │   └── manifest.json
-    │
-    └── source-B/
-        ├── index.json
-        ├── bm25.sqlite3
-        ├── vectors.json
-        └── manifest.json
-```
-
-搜索可以指定：
-
-```text
-sourceId
-```
-
-以及：
-
-```text
-pathPrefix
-```
-
-例如：
+## 更新与数据目录
 
 ```bash
-pwiki search "authentication" \
-  --source a93d... \
-  --path-prefix protocol/dlms
+pwiki status --check .
+pwiki refresh .
+pwiki refresh . --full
 ```
 
-过滤发生在实际 BM25 / Vector 评分之前。
-
-指定 Source 没有结果时不会回退到其他 Source。
-
----
-
-# Stable Entry Identity
-
-跨 API / MCP / CLI 操作时，条目使用：
-
-```text
-sourceId + source-relative relPath
-```
-
-进行定位。
-
-而不是把：
-
-```text
-/Users/foo/Documents/wiki/a.md
-```
-
-这样的物理路径暴露为公共对象标识。
-
-HTTP API 同样遵循这个原则。
-
-例如：
-
-```text
-source = 83af...
-path   = protocol/security.md
-```
-
-这也解决了多个 Source 中存在：
-
-```text
-README.md
-```
-
-或：
-
-```text
-index.md
-```
-
-时的路径冲突问题。
-
----
-
-# Path Boundary
-
-涉及文件写入时，Pwiki 强制 Source 边界。
-
-以下形式不会被接受：
-
-```text
-../outside.md
-../../etc/passwd
-/absolute/path.md
-```
-
-Entry 必须解析到对应 Source 内部。
-
-HTTP API 不直接把底层 `renameEntry()` / `moveEntry()` 的全局路径能力暴露给外部调用者。
-
-所有写操作首先经过 source-aware service 层解析。
-
----
-
-# Index Lifecycle
-
-Pwiki 的索引不是一次性构建产物。
-
-Markdown 生命周期与索引生命周期保持同步。
-
-支持：
-
-```text
-create
-modify
-rename
-move
-delete
-refresh
-```
-
-例如：
-
-```text
-modify Markdown
-      ↓
-update index entry
-      ↓
-update BM25
-      ↓
-schedule/update embedding
-      ↓
-update manifest
-```
-
----
-
-## Change Detection
-
-Refresh 使用内容 Hash：
-
-```text
-MD5
-```
-
-检测文件变化，而不是单纯依赖：
-
-```text
-mtime
-```
-
-这样可以避免：
-
-* 文件时间戳被复制工具保留；
-* timestamp 精度不足；
-* 内容变化但 mtime 行为异常；
-
-导致索引没有刷新。
-
----
-
-# Delete Cleanup
-
-文件删除时会统一清理相关派生数据。
-
-概念上：
-
-```text
-removeEntryFromAllStores()
-```
-
-负责清理：
-
-```text
-index
-cache
-vectors
-chunkInfo
-manifest
-BM25
-```
-
-避免产生：
-
-```text
-Markdown 已删除
-但搜索还能搜到
-```
-
-这种 stale index。
-
----
-
-# Embedding Atomicity
-
-Embedding 更新采用文件级 all-or-nothing 语义。
-
-一个文件可能产生多个 Chunk：
-
-```text
-document
-├── chunk 0
-├── chunk 1
-├── chunk 2
-└── chunk 3
-```
-
-如果新一轮向量生成过程中失败，不应该出现：
-
-```text
-chunk 0 → new vector
-chunk 1 → new vector
-chunk 2 → old vector
-chunk 3 → old vector
-```
-
-Pwiki 会保留原有文件向量状态，直到整份文件的新向量结果可提交。
-
-这样降低 Hybrid Retrieval 中出现部分新索引、部分旧索引的可能性。
-
----
-
-# CRUD Consistency
-
-CLI、MCP 与 HTTP 最终共享 WikiEngine 的 CRUD 语义。
-
-包括：
-
-```text
-create
-modify
-rename
-move
-delete
-```
-
-MCP 的相关调用为异步完成：
-
-```text
-await engine.xxx()
-```
-
-返回时需要保证同步索引维护已经完成。
-
-Semantic 后台状态则单独表达：
-
-```text
-queued
-processing
-ready
-failed
-```
-
-而不会把：
-
-```text
-embedding task queued
-```
-
-伪装成：
-
-```text
-vector index ready
-```
-
----
-
-# LLM Compile
-
-Pwiki 可以选择使用 LLM 对 Markdown 进行结构化知识编译。
-
-基础检索完全不要求启用该功能。
-
-命令：
+第一条命令只读检查，第二条应用变动。最后一条用于更换词典或分词器之后的完整关键词重建，日常无需执行。Pwiki 比较正文 SHA-256，不单独依赖 `mtime`，因此即使文件时间戳被复制工具保留，仍能发现正文变动。
+
+| 变量 | 用途 |
+| --- | --- |
+| `WIKI_HOME` | 索引和领域笔记目录，默认 `~/.pwiki`。需要独立知识库时可分别设置 |
+| `WIKI_SOURCE` | MCP 连接时同步的 Markdown 目录，使用绝对路径。它提供默认选择，其他已注册来源仍可显式指定 |
+| `WIKI_MODELS_DIR` | 本地模型缓存目录，默认 `~/.pwiki/models` |
+| `WIKI_MODEL_ID` | 指定嵌入模型，默认 `bge-base-zh-v1.5` |
+| `LLM_API_KEY`、`LLM_API_BASE`、`LLM_MODEL` | 可选 LLM 编译配置。调用编译功能前，请确认允许将相关正文发给所选服务 |
+
+原始 Markdown 保留在自己的目录中。Pwiki 按来源分开存放索引，专属领域笔记位于 `<WIKI_HOME>/areas/`。通过编辑器进行的修改可在会话内检查和刷新。扫描时跳过符号链接、隐藏目录和 `node_modules`。
+
+## 选择使用方式
+
+| 入口 | npm 包 | 主要功能 |
+| --- | --- | --- |
+| [Core](core/README.md) | [@llangtop/pwiki-core](https://www.npmjs.com/package/@llangtop/pwiki-core) | Node.js 引擎、检索、文档维护和项目决策 |
+| [CLI](cli/README.md) | [@llangtop/pwiki-cli](https://www.npmjs.com/package/@llangtop/pwiki-cli) | 命令行检索、恢复项目、生成连接配置 |
+| [MCP](mcp/README.md) | [@llangtop/pwiki-mcp](https://www.npmjs.com/package/@llangtop/pwiki-mcp) | 面向 Agent 的 28 个工具、操作指南和提示模板 |
+| [HTTP API](api/README.md) | [@llangtop/pwiki-api](https://www.npmjs.com/package/@llangtop/pwiki-api) | 为应用程序提供文档、索引、检索与管理接口 |
+| [Web](webpage/README.md) | [@llangtop/pwiki-webpage](https://www.npmjs.com/package/@llangtop/pwiki-webpage) | 在浏览器中搜索、阅读、编辑 Markdown 和管理知识源 |
+
+项目决策的保存与复核在 Core、CLI 和 MCP 中提供。Web 服务内置 HTTP 适配器，可单独启动。
 
 ```bash
-pwiki compile-status
-pwiki compile --all -l 10
-pwiki llm
+npm install -g @llangtop/pwiki-webpage@1.4.0
+pwiki-webpage
 ```
 
-Compile 可以生成：
+打开 [本机管理页面](http://127.0.0.1:4317/)。独立 API 默认使用 `127.0.0.1:4318`。这两个服务没有内置身份认证或 TLS，请勿直接暴露在公网。
 
-```text
-topic
-concepts
-aliases
-...
-```
-
-例如原文只有：
-
-```text
-HLS5
-```
-
-编译信息可能产生：
-
-```text
-High Level Security
-GMAC Authentication
-DLMS HLS
-```
-
-这些 metadata 会重新进入 BM25 索引。
-
-因此：
-
-```text
-原始文本
-    +
-LLM derived metadata
-    ↓
-BM25 searchable fields
-```
-
-LLM 在这里承担的是：
-
-**knowledge enrichment**
-
-而不是替代 Retriever。
-
----
-
-# CLI
-
-安装：
+## 从源码体验与验证
 
 ```bash
-npm install -g @llangtop/pwiki-cli
-```
-
-要求：
-
-```text
-Node.js >= 22
-```
-
-初始化：
-
-```bash
-pwiki setup
-```
-
-加载 Source：
-
-```bash
-pwiki load ~/documents/wiki
-```
-
-刷新：
-
-```bash
-pwiki refresh
-```
-
-搜索：
-
-```bash
-pwiki search "BM25"
-```
-
-Keyword：
-
-```bash
-pwiki search "WikiEngine" -k
-```
-
-Semantic：
-
-```bash
-pwiki search "如何定位搜索结果所在段落" -s
-```
-
-状态：
-
-```bash
-pwiki status
-```
-
-读取：
-
-```bash
-pwiki read docs/search.md --source <SOURCE_ID>
-```
-
-创建：
-
-```bash
-pwiki create <source> docs/new-entry.md
-```
-
----
-
-# MCP Server
-
-安装：
-
-```bash
-npm install -g @llangtop/pwiki-mcp
-```
-
-客户端配置：
-
-```json
-{
-  "pwiki": {
-    "command": "pwiki-mcp",
-    "env": {
-      "WIKI_HOME": "/path/to/.pwiki"
-    }
-  }
-}
-```
-
-主要 MCP Tools：
-
-```text
-wiki_search
-wiki_read_entry
-wiki_read_chunk
-wiki_read_context
-wiki_status
-
-wiki_load
-wiki_unload
-wiki_refresh
-
-wiki_create_entry
-wiki_modify_entry
-wiki_rename_entry
-wiki_move_entry
-
-wiki_compile
-wiki_compile_all
-wiki_compile_status
-
-wiki_configure_reranker
-```
-
-典型 Agent 工作流：
-
-```text
-User Question
-      ↓
-wiki_search
-      ↓
-SearchHit
-      ↓
-wiki_read_chunk
-      ↓
-wiki_read_context
-      ↓
-Reasoning
-      ↓
-Answer
-```
-
-而不是一次把整个知识库塞进上下文。
-
----
-
-# HTTP API
-
-Pwiki 1.3.x 增加 HTTP Adapter。
-
-API prefix：
-
-```text
-/api/v1
-```
-
-主要路由：
-
-| Method | Path                  | Purpose       |
-| ------ | --------------------- | ------------- |
-| GET    | `/api/v1/status`      | Engine 状态     |
-| GET    | `/api/v1/sources`     | Source 列表     |
-| POST   | `/api/v1/sources`     | Load Source   |
-| DELETE | `/api/v1/sources/:id` | Unload Source |
-| GET    | `/api/v1/files`       | 文件树           |
-| GET    | `/api/v1/search`      | 搜索            |
-| GET    | `/api/v1/entry`       | 读取            |
-| POST   | `/api/v1/entries`     | 创建            |
-| PUT    | `/api/v1/entry`       | 修改正文          |
-| PATCH  | `/api/v1/entry/title` | 修改标题          |
-| POST   | `/api/v1/entry/move`  | 移动            |
-| DELETE | `/api/v1/entry`       | 删除            |
-| POST   | `/api/v1/refresh`     | Refresh       |
-| GET    | `/api/v1/models`      | 模型            |
-
-API 直接调用 Core：
-
-```text
-HTTP
- ↓
-PwikiApiService
- ↓
-WikiEngine
-```
-
-不会：
-
-```text
-HTTP
- ↓
-spawn CLI
-```
-
-也不会：
-
-```text
-HTTP
- ↓
-spawn MCP server
-```
-
----
-
-# HTTP Contracts
-
-API 层使用显式 DTO 和统一 envelope。
-
-概念形式：
-
-```json
-{
-  "ok": true,
-  "value": {}
-}
-```
-
-错误：
-
-```json
-{
-  "ok": false,
-  "error": {}
-}
-```
-
-同时显式描述：
-
-```text
-source scope
-pagination
-content truncation
-background vector status
-```
-
-应用程序因此无需解析 CLI 文本输出。
-
----
-
-# Web Management
-
-Webpage 是 HTTP API 的浏览器客户端。
-
-启动：
-
-```bash
-npm install
-
-npm run build -w @llangtop/pwiki-webpage
-
-npm run start \
-  -w @llangtop/pwiki-webpage \
-  -- --port 4317
-```
-
-访问：
-
-```text
-http://127.0.0.1:4317/
-```
-
-Web 当前提供：
-
-* Source / Markdown 文件树；
-* 文件筛选；
-* Markdown 阅读；
-* Markdown 编辑；
-* 保存；
-* 重命名；
-* 移动；
-* 删除；
-* Keyword Search；
-* Semantic Search；
-* Hybrid Search；
-* Cross-Encoder 开关；
-* 搜索历史；
-* Heading Outline；
-* 文件属性；
-* 工作区与窗口状态；
-* 多套 CSS Variable Theme。
-
-搜索历史与最近关闭文件保存在：
-
-```text
-localStorage
-```
-
-不会写入知识源本身。
-
----
-
-# API / Web Security
-
-当前 API 没有内置：
-
-```text
-authentication
-TLS
-public Internet access control
-```
-
-默认监听：
-
-```text
-127.0.0.1
-```
-
-非 loopback 地址下，Source Management 默认不开放。
-
-需要显式：
-
-```bash
---allow-source-management
-```
-
-才允许远程加载、刷新或卸载本地 Source。
-
-因此当前设计目标是：
-
-```text
-localhost
-```
-
-或者：
-
-```text
-trusted internal network
-```
-
-公网部署应自行增加：
-
-```text
-Reverse Proxy
-TLS
-Authentication
-Authorization
-Network ACL
-```
-
----
-
-# Storage Layout
-
-默认数据目录：
-
-```text
-~/.pwiki
-```
-
-结构：
-
-```text
-~/.pwiki/
-├── sources/
-│   └── <sourceId>/
-│       ├── index.json
-│       ├── bm25.sqlite3
-│       ├── vectors.json
-│       └── manifest.json
-│
-├── index.json
-├── compiled/
-└── models/
-```
-
-其中：
-
-```text
-index.json
-```
-
-保存知识条目 metadata。
-
-```text
-bm25.sqlite3
-```
-
-保存 BM25 文档与 postings。
-
-```text
-vectors.json
-```
-
-保存 Semantic Retrieval 所需向量。
-
-```text
-manifest.json
-```
-
-记录文件 hash 与索引生命周期状态。
-
-```text
-compiled/
-```
-
-保存 LLM Compile 结果。
-
-```text
-models/
-```
-
-保存本地 ONNX 模型。
-
----
-
-# BM25 SQLite Migration
-
-1.3.2 开始使用：
-
-```text
-bm25.sqlite3
-```
-
-替换早期：
-
-```text
-bm25_docs.json
-bm25_terms.json
-bm25_meta.json
-```
-
-首次打开旧索引时会执行迁移。
-
-旧 JSON 文件暂时保留作为回退数据。
-
-正常查询不再加载完整 terms 文件，而是根据查询词读取对应 postings。
-
-文档新增、修改、重命名和移动也只更新对应文档事务。
-
----
-
-# Environment Variables
-
-| Variable             | Purpose                          |
-| -------------------- | -------------------------------- |
-| `WIKI_HOME`          | Pwiki 数据目录                       |
-| `WIKI_MODELS_DIR`    | 模型缓存目录                           |
-| `WIKI_MODEL_ID`      | Embedding model                  |
-| `LLM_API_KEY`        | LLM API key                      |
-| `LLM_API_BASE`       | Compatible API endpoint          |
-| `LLM_MODEL`          | Compile model                    |
-| `LLM_JSON_MODE`      | JSON mode compatibility          |
-| `LLM_THINKING_PARAM` | Thinking parameter compatibility |
-
----
-
-# Development
-
-Clone：
-
-```bash
-git clone https://github.com/ang-XWBWZ/Pwiki
+git clone https://github.com/ang-XWBWZ/Pwiki.git
 cd Pwiki
+npm ci
+npm run demo
 ```
 
-Install：
+演示在临时目录复制六份 README。它会启动真实 MCP 客户端，保存示例决策，切换到全新进程，再模拟外部修改并展示复核提示。无需改动现有知识库或客户端配置。
 
 ```bash
-npm install
-```
-
-Build all workspaces：
-
-```bash
-npm run build --workspaces
-```
-
-或者：
-
-```bash
+npm run demo -- "pathPrefix 找不到结果会回退吗"
 npm run build
+npm test
 ```
 
-运行 CLI：
+`npm test` 构建五个工作区并运行 Core、MCP 和实验回归测试。设置 `PWIKI_TEST_MODELS_DIR` 指向已有 BGE 模型的上级目录后，测试还会执行本地 ONNX 推理。
 
-```bash
-npm run start -w @llangtop/pwiki-cli
-```
-
-运行 MCP：
-
-```bash
-npm run start -w @llangtop/pwiki-mcp
-```
-
-运行 API：
-
-```bash
-npm run start -w @llangtop/pwiki-api -- --port 4318
-```
-
-运行 Web：
-
-```bash
-npm run start -w @llangtop/pwiki-webpage -- --port 4317
-```
-
----
-
-# Publishing
-
-当前公开 npm 发布主要包括：
-
-```text
-@llangtop/pwiki-core
-@llangtop/pwiki-api
-@llangtop/pwiki-cli
-@llangtop/pwiki-mcp
-@llangtop/pwiki-webpage
-```
-
-Linux：
-
-```bash
-./publish.sh 1.3.10
-```
-
-发布脚本不会自动修改版本号，也不会预先执行登录检测。构建和打包检查完成后，
-它会逐个调用 `npm publish`，认证流程由 npm 在实际发布时处理。
-
-发布前需要同步更新对应：
-
-```text
-package.json
-```
-
-版本；根包、五个 workspace 和 `package-lock.json` 必须保持一致。
-
----
-
-# What Pwiki Is
-
-从 UI 看，Pwiki 的 Web 页面当然很容易让人联想到一个简化版 Markdown / Obsidian 工具。
-
-但 Web 只是整个项目的一种入口。
-
-真正的主体仍然是：
-
-```text
-Markdown Sources
-       ↓
-WikiEngine
-       ↓
-Index / Retrieval / CRUD
-       ↓
-CLI / MCP / HTTP / Web
-```
-
-因此 Pwiki 更接近一个：
-
-> **local knowledge engine shared by humans, agents and applications**
-
-它不会花主要精力追赶成熟笔记软件的插件生态、Canvas、移动端和完整编辑器体验。
-
-Web 的职责是让人类可以直接检查、搜索和维护同一套知识。
-
-MCP 让 Agent 使用它。
-
-HTTP API 让其他软件使用它。
-
-而这些入口最终共享同一个知识核心。
+- [检索和索引实现](docs/engine.md) 介绍 BM25F、工程分词、向量检索、混合排序和存储。
+- [可复现实验与性能记录](experiments/resume/README.md) 说明评估方法、样本范围和局限。
+- [DSH 适配器](pwiki-dsh/README.md) 在独立目录维护，不包含在以上五个 npm 工作区中。

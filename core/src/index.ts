@@ -2,6 +2,9 @@
 
 export { WikiEngine } from "./WikiEngine.js";
 export type { EngineConfig } from "./WikiEngine.js";
+export type { SourceChanges } from "./lib/indexer-scan.js";
+export type { Citation, ContextOptions, ProjectContext, RememberInput } from "./lib/project-context.js";
+export { verifySearchPage } from "./lib/project-context.js";
 export type { BackgroundQueueStatus } from "./lib/background-queue.js";
 
 export { initWikiConfig, setWikiHome, wikiHome } from "./config.js";
@@ -19,7 +22,7 @@ export type { ModelInfo, RegisterLocalModelInput, EmbeddingDtype, EmbeddingPooli
 
 // Types
 export type {
-  SearchMode, SearchHit, SearchMatchEvidence, SearchScope, SourceRef, FileEntry, ChunkInfo, ChunkReadResult, ChunkContextResult,
+  SearchMode, SearchHit, SearchMatchEvidence, SearchScope, SourceRef, SourceStatus, FileEntry, ChunkInfo, ChunkReadResult, ChunkContextResult,
   RawChunk, CompiledChunk, FileSegment, FileLLMData,
   CompiledFileRecord, EmbeddingData, WikiStatus,
   KeywordEvidence, KeywordTermEvidence,

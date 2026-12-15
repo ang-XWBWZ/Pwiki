@@ -5,7 +5,11 @@
 //
 // 单例 Map<sourceDir + relPath, fullContent> — 加载数据源时填充
 
-const cache = new Map<string, string>();
+import { registerWikiHomeChangeHandler } from "../config.js";
+import { markdownHash } from "./parser.js";
+
+const cache = new Map<string, { text: string; hash: string }>();
+registerWikiHomeChangeHandler(clearAll);
 
 function cacheKey(relPath: string, sourceDir?: string): string {
   const normalizedPath = relPath.replace(/\\/g, "/");
@@ -14,14 +18,14 @@ function cacheKey(relPath: string, sourceDir?: string): string {
 }
 
 /** 存入缓存 */
-export function setContent(relPath: string, content: string, sourceDir?: string): void {
-  cache.set(cacheKey(relPath, sourceDir), content);
+export function setContent(relPath: string, content: string, sourceDir?: string, hash = markdownHash(content)): void {
+  cache.set(cacheKey(relPath, sourceDir), { text: content, hash });
 }
 
 /** 读取缓存 */
-export function getContent(relPath: string, sourceDir?: string): string | undefined {
-  return cache.get(cacheKey(relPath, sourceDir))
-    ?? (sourceDir ? cache.get(cacheKey(relPath)) : undefined);
+export function getContent(relPath: string, sourceDir?: string, expectedHash?: string): string | undefined {
+  const item = cache.get(cacheKey(relPath, sourceDir));
+  return expectedHash && item?.hash !== expectedHash ? undefined : item?.text;
 }
 
 /** 检查是否已缓存 */
@@ -31,8 +35,8 @@ export function hasContent(relPath: string, sourceDir?: string): boolean {
 
 /** 按 sourceDir 清除缓存条目 */
 export function clearSource(sourceDir: string): void {
-  // sourceDir 不存 key，但 relPath 在调用侧已知。
-  // 实际清除由调用方遍历处理。
+  const prefix = cacheKey("", sourceDir);
+  for (const key of cache.keys()) if (key.startsWith(prefix)) cache.delete(key);
 }
 
 /** 删除单条缓存 */

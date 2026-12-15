@@ -10,7 +10,7 @@ const embeddingMock = vi.hoisted(() => ({
 vi.mock("../embedder.js", () => ({
   embed: vi.fn(async (text: string) => {
     embeddingMock.calls.push(text);
-    return [embeddingMock.calls.length, 0];
+    return [embeddingMock.calls.length, ...Array(767).fill(0)];
   }),
   initialize: vi.fn(async () => true),
   isAvailable: vi.fn(() => true),

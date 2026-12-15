@@ -122,8 +122,11 @@ function openReadable(path: string): Database.Database {
 }
 
 function isCurrentDatabase(path: string): boolean {
+  if (!existsSync(path)) {
+    closeWritableDatabase(path);
+    return false;
+  }
   if (writableDatabases.get(path)?.open) return true;
-  if (!existsSync(path)) return false;
   let db: Database.Database | null = null;
   try {
     db = openReadable(path);
@@ -221,6 +224,10 @@ function insertIndexRows(db: Database.Database, index: Bm25Index): void {
   insertMetadata.run("N", String(index.N));
   insertMetadata.run("avgdl", String(index.avgdl));
 
+  insertDocuments(db, index);
+}
+
+function insertDocuments(db: Database.Database, index: Bm25Index): void {
   const insertDocument = db.prepare(`
     INSERT INTO documents(doc_id, len, fields_json, terms_json)
     VALUES (?, ?, ?, ?)
@@ -283,7 +290,7 @@ export function readBm25Index(sourceId?: string): Bm25Index | null {
       docs[row.doc_id] = parseDocument(row);
     }
 
-    const terms: Record<string, Bm25TermEntry> = {};
+    const terms: Record<string, Bm25TermEntry> = Object.create(null);
     const termDocs = new Map<string, Set<string>>();
     for (const row of db.prepare(`
       SELECT term, doc_id, field, tf, token_weight, positions_json, sources_json
@@ -319,7 +326,7 @@ export function readBm25QueryIndex(query: string, sourceId?: string): Bm25Index 
 
     const queryTerms = [...new Set(analyze(query).map(token => token.normalized))];
     const docs: Record<string, Bm25DocRecord> = {};
-    const terms: Record<string, Bm25TermEntry> = {};
+    const terms: Record<string, Bm25TermEntry> = Object.create(null);
     if (queryTerms.length === 0) {
       return { version: BM25_INDEX_VERSION, ...metadata, docs, terms };
     }
@@ -387,43 +394,21 @@ export function upsertBm25Document(
   sourceId?: string,
   previousRelPath?: string,
 ): void {
-  if (!ensureDatabase(sourceId)) {
-    throw new Error("BM25 SQLite index is missing; run a full refresh first");
-  }
+  applyBm25Changes(documentIndex, previousRelPath ? [previousRelPath, relPath] : [relPath], sourceId);
+}
 
+/** Commit every replacement and deletion in a scan together, preserving unchanged postings. */
+export function applyBm25Changes(
+  documents: Bm25Index,
+  removed: string[],
+  sourceId?: string,
+): void {
+  if (!ensureDatabase(sourceId)) throw new Error("BM25 index missing. Run a full refresh.");
   const db = writableDatabase(sourceId);
   db.transaction(() => {
-    const removeDocument = db.prepare("DELETE FROM documents WHERE doc_id = ?");
-    if (previousRelPath && previousRelPath !== relPath) removeDocument.run(previousRelPath);
-    removeDocument.run(relPath);
-
-    const doc = documentIndex.docs[relPath];
-    if (doc) {
-      db.prepare(`
-        INSERT INTO documents(doc_id, len, fields_json, terms_json)
-        VALUES (?, ?, ?, ?)
-      `).run(doc.relPath, doc.len, JSON.stringify(doc.fields), JSON.stringify(doc.terms ?? []));
-
-      const insertPosting = db.prepare(`
-        INSERT INTO postings(
-          term, doc_id, field, tf, token_weight, positions_json, sources_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
-      `);
-      for (const [term, termEntry] of Object.entries(documentIndex.terms)) {
-        for (const posting of termEntry.postings) {
-          if (posting.docId !== relPath) continue;
-          insertPosting.run(
-            term,
-            posting.docId,
-            posting.field,
-            posting.tf,
-            posting.tokenWeight,
-            JSON.stringify(posting.positions),
-            JSON.stringify(posting.sources),
-          );
-        }
-      }
-    }
+    const remove = db.prepare("DELETE FROM documents WHERE doc_id = ?");
+    for (const path of new Set([...removed, ...Object.keys(documents.docs)])) remove.run(path);
+    insertDocuments(db, documents);
 
     const aggregate = db.prepare(`
       SELECT COUNT(*) AS N, AVG(len) AS avgdl FROM documents
