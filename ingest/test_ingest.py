@@ -20,19 +20,23 @@ def office(parts):
     return archive.getvalue()
 
 
-def pdf(pages):
+def pdf(pages, image=False):
     """Actual two-page-compatible PDF; second stream may lack a text layer."""
     count = len(pages)
     objects = [b"<< /Type /Catalog /Pages 2 0 R >>",
                f"<< /Type /Pages /Count {count} /Kids [{' '.join(str(4+i*2)+' 0 R' for i in range(count))}] >>".encode(),
                b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    image_ref = f"/XObject << /Im0 {4 + count * 2} 0 R >>" if image else ""
     for i, content in enumerate(pages):
         stream_id = 5 + 2 * i
         objects.extend([
             (f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
-             f"/Resources << /Font << /F1 3 0 R >> >> /Contents {stream_id} 0 R >>").encode(),
+             f"/Resources << /Font << /F1 3 0 R >> {image_ref} >> /Contents {stream_id} 0 R >>").encode(),
             f"<< /Length {len(content)} >>\nstream\n".encode() + content + b"\nendstream",
         ])
+    if image:
+        objects.append(b"<< /Type /XObject /Subtype /Image /Width 64 /Height 64 /BitsPerComponent 8 "
+                       b"/ColorSpace /DeviceGray /Length 4096 >>\nstream\n" + b"M" * 4096 + b"\nendstream")
     out = io.BytesIO()
     out.write(b"%PDF-1.4\n")
     offsets = [0]
@@ -141,7 +145,7 @@ class IngestTest(unittest.TestCase):
         self.assertIn("B1: =SUM(A2:A3) (cached: 7)", md)
         self.assertEqual(doc["units"][0]["label"], "Data")
 
-    @unittest.skipUnless(shutil.which("pdftotext"), "Poppler not installed")
+    @unittest.skipUnless(all(shutil.which(cmd) for cmd in ("pdftotext", "pdfinfo", "pdfimages")), "Poppler not installed")
     def test_pdf_per_page_flags_and_original_resolution(self):
         data = pdf([b"BT /F1 12 Tf 72 700 Td (The document gives one detailed text page.) Tj ET",
                     b"1 0 0 rg 72 600 200 50 re f"])
@@ -154,6 +158,18 @@ class IngestTest(unittest.TestCase):
         self.assertIn(".pdf#page=2)", Path(result["markdown_path"]).read_text())
         self.assertTrue(self.go(path)["cache_hit"])
         self.assertFalse(self.go(path, pdf_min=6)["cache_hit"])
+
+    @unittest.skipUnless(all(shutil.which(cmd) for cmd in ("pdftotext", "pdfinfo", "pdfimages")), "Poppler not installed")
+    def test_pdf_mixed_raster_body_not_confused_with_small_logo(self):
+        heading = b"BT /F1 12 Tf 72 747 Td (A heading with native text) Tj ET"
+        p = self.file("hybrid.pdf", pdf([
+            heading,
+            b"q 24 0 0 24 72 600 cm /Im0 Do Q " + heading,
+            b"q 520 0 0 620 50 76 cm /Im0 Do Q " + heading,
+        ], image=True))
+        result = self.go(p)
+        self.assertEqual([u["status"] for u in result["units"]], ["ok", "ok", "needs_ocr"])
+        self.assertEqual(result["units"][2]["reasons"], ["mixed_image_text"])
 
     def test_invalid_domain_symlink_and_office_declarations(self):
         p = self.file("test.txt", b"content")

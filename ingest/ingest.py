@@ -24,7 +24,7 @@ from xml.etree import ElementTree as ET
 
 import fcntl
 
-VERSION = "pwiki-ingest-1"
+VERSION = "pwiki-ingest-2"
 LIMIT = 32 * 1024 * 1024
 XML_LIMIT = 8 * 1024 * 1024
 MAX_UNCOMPRESSED = 96 * 1024 * 1024
@@ -234,20 +234,23 @@ def extract_office(data, kind):
 
 
 def poppler_version():
-    try:
-        p = subprocess.run(["pdftotext", "-v"], capture_output=True, timeout=5, check=True)
-        return (p.stderr or p.stdout).decode("utf-8", errors="replace").splitlines()[0]
-    except (FileNotFoundError, IndexError, subprocess.SubprocessError) as e:
-        raise IngestError("Poppler pdftotext is required for PDF input") from e
+    versions = {}
+    for program in ("pdftotext", "pdfinfo", "pdfimages"):
+        try:
+            p = subprocess.run([program, "-v"], capture_output=True, timeout=5, check=True)
+            versions[program] = (p.stderr or p.stdout).decode("utf-8", errors="replace").splitlines()[0]
+        except (FileNotFoundError, IndexError, subprocess.SubprocessError) as e:
+            raise IngestError("Poppler pdftotext, pdfinfo and pdfimages are required for PDF input") from e
+    return versions
 
 
-def extract_pdf(original):
+def poppler_output(command, limit, timeout):
     chunks = []
     total = 0
-    deadline = time.monotonic() + 90
+    deadline = time.monotonic() + timeout
     try:
-        with subprocess.Popen(["pdftotext", "-layout", "-enc", "UTF-8", str(original), "-"],
-                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as worker:
+        with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, env={**os.environ, "LC_ALL": "C"}) as worker:
             try:
                 with selectors.DefaultSelector() as ready:
                     ready.register(worker.stdout, selectors.EVENT_READ)
@@ -259,21 +262,54 @@ def extract_pdf(original):
                         if not chunk:
                             break
                         total += len(chunk)
-                        if total > LIMIT:
+                        if total > limit:
                             raise IngestError("PDF extraction exceeded its size limit")
                         chunks.append(chunk)
                 if worker.wait(timeout=max(0.01, deadline - time.monotonic())):
-                    raise IngestError("The PDF could not be extracted by Poppler")
+                    raise IngestError(f"The PDF could not be processed by {command[0]}")
             finally:
                 if worker.poll() is None:
                     worker.kill()
     except (OSError, subprocess.SubprocessError) as e:
-        raise IngestError("The PDF could not be extracted by Poppler") from e
-    text = b"".join(chunks).decode("utf-8", errors="replace")
+        raise IngestError(f"The PDF could not be processed by {command[0]}") from e
+    return b"".join(chunks).decode("utf-8", errors="replace")
+
+
+def dominant_images(original, count):
+    start, stop = "1", str(count)
+    info = poppler_output(["pdfinfo", "-f", start, "-l", stop, str(original)], 512 * 1024, 20)
+    areas = {}
+    for m in re.finditer(r"^Page\s*(\d*)\s+size:\s+(\d+(?:\.\d+)?)\s+x\s+(\d+(?:\.\d+)?)\s+pts", info, re.M):
+        area = float(m[2]) * float(m[3])
+        if area > 0:
+            areas[int(m[1] or 1)] = area
+    report = poppler_output(["pdfimages", "-f", start, "-l", stop, "-list", str(original)], 2 * 1024 * 1024, 35)
+    ratios = {}
+    for line in report.splitlines():
+        row = line.split()
+        if len(row) < 14 or row[2] != "image":
+            continue  # Headers and mask/alpha rows are not independent body images.
+        try:
+            number = int(row[0])
+            x_ppi, y_ppi = float(row[-4]), float(row[-3])
+            if x_ppi <= 0 or y_ppi <= 0 or number not in areas:
+                continue
+            area = (float(row[3]) * 72 / x_ppi) * (float(row[4]) * 72 / y_ppi)
+            ratios[number] = max(ratios.get(number, 0), min(1.0, area / areas[number]))
+        except ValueError:
+            continue
+    return ratios
+
+
+def extract_pdf(original):
+    text = poppler_output(["pdftotext", "-layout", "-enc", "UTF-8", str(original), "-"], LIMIT, 90)
     pages = text.split("\f")
     if pages and not pages[-1].strip() and text.endswith("\f"):
         pages.pop()
-    return "page", [(f"Page {i}", p.strip()) for i, p in enumerate(pages, 1)]
+    if len(pages) > MAX_UNITS:
+        raise IngestError("Document has too many extraction units")
+    images = dominant_images(original, len(pages)) if pages else {}
+    return "page", [(f"Page {i}", p.strip(), images.get(i, 0)) for i, p in enumerate(pages, 1)]
 
 def extract(data, kind, original):
     if kind == ".pdf":
@@ -294,7 +330,7 @@ def extract(data, kind, original):
     return "document", [("Document body", content.strip())]
 
 
-def classify(text, locator, min_chars):
+def classify(text, locator, min_chars, image_coverage=0):
     visible = [c for c in text if not c.isspace()]
     unreadable = sum(c == "\ufffd" or unicodedata.category(c) in {"Cc", "Co"} for c in visible)
     reasons = []
@@ -304,6 +340,10 @@ def classify(text, locator, min_chars):
         reasons.append("garbled")
     elif locator == "page" and sum(c.isalnum() for c in visible) < min_chars:
         reasons.append("sparse_text")
+    if (locator == "page" and visible and image_coverage >= 0.45
+            and sum(c.isalnum() for c in visible) <= 240
+            and sum(bool(line.strip()) for line in text.splitlines()) <= 4):
+        reasons.append("mixed_image_text")
     if locator == "page" and sum(bool(re.search(r"\S {3,}\S", line)) for line in text.splitlines()) >= 3:
         reasons.append("complex_layout")
     return ("needs_ocr" if reasons else "ok"), reasons
@@ -374,8 +414,10 @@ def ingest(root, domain, input_path, ident=None, min_chars=12):
                 raise IngestError("Document has too many extraction units")
             original_rel = str(original.relative_to(domain_dir))
             unit_values = []
-            for number, (label, value) in enumerate(blocks, 1):
-                status, reasons = classify(value, locator, min_chars)
+            for number, block in enumerate(blocks, 1):
+                label, value = block[:2]
+                coverage = block[2] if locator == "page" else 0
+                status, reasons = classify(value, locator, min_chars, coverage)
                 unit_values.append(({"number": number, "kind": locator, "label": label,
                                      "status": status, "reasons": reasons,
                                      "original": original_rel,
