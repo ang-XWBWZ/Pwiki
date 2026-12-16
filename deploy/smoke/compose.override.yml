@@ -1,0 +1,20 @@
+services:
+  idp:
+    image: ${PWIKI_IMAGE:-pwiki-mcp:local}
+    pull_policy: never
+    user: "${PWIKI_UID:-1000}:${PWIKI_GID:-1000}"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    entrypoint: ["node", "/fixture/issuer.mjs"]
+    environment:
+      PWIKI_FIXTURE_RESOURCE: ${PWIKI_FIXTURE_RESOURCE:?Smoke only}
+    volumes:
+      - type: bind
+        source: ${PWIKI_PRIVATE_DIR:?Smoke only}
+        target: /fixture
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [pwiki]

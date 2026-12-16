@@ -1,0 +1,44 @@
+# Merge with deploy/compose.yml. Only enable the selected job policy profile.
+x-worker: &local-worker
+  image: ${PWIKI_WORKER_IMAGE:-pwiki-worker:local}
+  pull_policy: never
+  user: "${PWIKI_UID:-1000}:${PWIKI_GID:-1000}"
+  init: true
+  restart: unless-stopped
+  network_mode: none
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 96
+  mem_limit: "${PWIKI_WORKER_MEMORY:-3g}"
+  cpus: "${PWIKI_WORKER_CPUS:-2}"
+  tmpfs: [/tmp:rw,nosuid,nodev,noexec,size=512m]
+  volumes:
+    - type: bind
+      source: ${PWIKI_QUEUE_DIR:-/nonexistent/pwiki-queue}
+      target: /queue
+      bind:
+        create_host_path: false
+    - type: bind
+      source: ${PWIKI_ARCHIVE_DIR:-/nonexistent/pwiki-archive}
+      target: /storage
+      bind:
+        create_host_path: false
+    - type: bind
+      source: ${PWIKI_WORKER_CREDENTIAL_FILE:-/nonexistent/pwiki-worker-credential}
+      target: /secrets/worker.token
+      read_only: true
+      bind:
+        create_host_path: false
+services:
+  worker:
+    <<: *local-worker
+    profiles: [worker]
+    command: ["--queue-root", "/queue", "serve", "--domain", "${PWIKI_WORKER_DOMAIN:-personal}",
+      "--worker", "${PWIKI_WORKER_ID:-cpu-a}", "--credential-file", "/secrets/worker.token", "--storage", "/storage"]
+  worker-ocr:
+    <<: *local-worker
+    profiles: [ocr]
+    command: ["--queue-root", "/queue", "serve", "--domain", "${PWIKI_WORKER_DOMAIN:-personal}",
+      "--worker", "${PWIKI_WORKER_ID:-cpu-a}", "--credential-file", "/secrets/worker.token", "--storage", "/storage",
+      "--ocr-lang", "${PWIKI_OCR_LANG:-eng}"]
