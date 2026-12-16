@@ -1,0 +1,19 @@
+{
+  "case": "one synthetic Simplified Chinese/English scan",
+  "expected": "Pwiki 本地知识库验收 任务进度:已经验证关键词检索。 下一步:复测扫描件导入,核对原件第 7 页。 表格金额 12.50 元,公式单独复核。",
+  "recognized": "Pwiki 本地知识库验收 任务进度:已经验证关键词检索。 下一步:复测扫描件导入,核对原件第7页。 表格金额 12.50 元,公式单独复核。",
+  "non_whitespace_characters": 65,
+  "edits_without_whitespace": 0,
+  "cer_without_whitespace": 0.0,
+  "elapsed_ms": 9649.7,
+  "mode": "full PaddleOCR 1.8 layout + GGUF CPU",
+  "block_labels": [
+    "text",
+    "text",
+    "text",
+    "text"
+  ],
+  "recognizer_peak_rss_kib": 2140900,
+  "layout_process_peak_rss_kib": 988564,
+  "cloud_requests": 0
+}

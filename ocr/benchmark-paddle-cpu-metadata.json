@@ -1,0 +1,190 @@
+{
+  "machine": "AMD Ryzen AI 9 H 365, Linux, CPU-only",
+  "data": "generated five-page Pwiki S1 PDF; no user documents",
+  "paddleocr": "3.8.0",
+  "paddlepaddle": "3.2.1",
+  "layout_weights_revision": "d77d29861881a39d6ca2585a586c34d8e0caffb1",
+  "gguf_revision": "160d75aebaf1c56c6bd3b8b195e14d2a2b9b52a2",
+  "sha256": {
+    "PaddleOCR-VL-1.8-GGUF.gguf": "01583c92c074f87c87b6b79f40097848fdc79c752eb312dd77dfed4af61414ac",
+    "PaddleOCR-VL-1.8-GGUF-mmproj.gguf": "7562bdda11508e21e988791409a01b2e65a7e7dd97d8ecd5baec475ec76ab567",
+    "PP-DocLayoutV4-pinned/inference.json": "9c4cdcecfee996d8c3f209b896ed10171e5e82821e8de5fdeecdef8769a3793b",
+    "PP-DocLayoutV4-pinned/inference.pdiparams": "7d05848c1c8639b11c550b3579c46050079489d1dceb236e84c373ba29cbcc8b",
+    "PP-DocLayoutV4-pinned/inference.yml": "12073ce49d0f7c96fc5ad5ebda2098267913b6b4a21fe453a9085765034ee408"
+  },
+  "direct": {
+    "mode": "GGUF CPU element recognizer; oracle task kind; no layout analysis",
+    "engine": "version: 1.2.0-dev (build 13375, commit ad73927e6)",
+    "threads": 6,
+    "startup_ms": 1005.78,
+    "image_max_tokens": 2048,
+    "paddle_layout_process_peak_rss_kib": null,
+    "pages": [
+      {
+        "page": 1,
+        "elapsed_ms": 19437.2,
+        "peak_rss_kib": 2378144,
+        "peak_vram_mib": null,
+        "version": "version: 1.2.0-dev (build 13375, commit ad73927e6)",
+        "mode": "GGUF CPU element recognizer; oracle task kind; no layout analysis",
+        "finish_reason": "stop",
+        "usage": {
+          "completion_tokens": 21,
+          "prompt_tokens": 1253,
+          "total_tokens": 1274,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        }
+      },
+      {
+        "page": 2,
+        "elapsed_ms": 19586.92,
+        "peak_rss_kib": 2480136,
+        "peak_vram_mib": null,
+        "version": "version: 1.2.0-dev (build 13375, commit ad73927e6)",
+        "mode": "GGUF CPU element recognizer; oracle task kind; no layout analysis",
+        "finish_reason": "stop",
+        "usage": {
+          "completion_tokens": 25,
+          "prompt_tokens": 1253,
+          "total_tokens": 1278,
+          "prompt_tokens_details": {
+            "cached_tokens": 5
+          }
+        }
+      },
+      {
+        "page": 3,
+        "elapsed_ms": 19917.87,
+        "peak_rss_kib": 2504308,
+        "peak_vram_mib": null,
+        "version": "version: 1.2.0-dev (build 13375, commit ad73927e6)",
+        "mode": "GGUF CPU element recognizer; oracle task kind; no layout analysis",
+        "finish_reason": "stop",
+        "usage": {
+          "completion_tokens": 36,
+          "prompt_tokens": 1253,
+          "total_tokens": 1289,
+          "prompt_tokens_details": {
+            "cached_tokens": 5
+          }
+        }
+      },
+      {
+        "page": 4,
+        "elapsed_ms": 19670.77,
+        "peak_rss_kib": 2528748,
+        "peak_vram_mib": null,
+        "version": "version: 1.2.0-dev (build 13375, commit ad73927e6)",
+        "mode": "GGUF CPU element recognizer; oracle task kind; no layout analysis",
+        "finish_reason": "stop",
+        "usage": {
+          "completion_tokens": 51,
+          "prompt_tokens": 1253,
+          "total_tokens": 1304,
+          "prompt_tokens_details": {
+            "cached_tokens": 5
+          }
+        }
+      },
+      {
+        "page": 5,
+        "elapsed_ms": 19385.85,
+        "peak_rss_kib": 2553072,
+        "peak_vram_mib": null,
+        "version": "version: 1.2.0-dev (build 13375, commit ad73927e6)",
+        "mode": "GGUF CPU element recognizer; oracle task kind; no layout analysis",
+        "finish_reason": "stop",
+        "usage": {
+          "completion_tokens": 22,
+          "prompt_tokens": 1253,
+          "total_tokens": 1275,
+          "prompt_tokens_details": {
+            "cached_tokens": 5
+          }
+        }
+      }
+    ]
+  },
+  "full": {
+    "mode": "full PaddleOCR 1.8 layout + GGUF CPU",
+    "engine": "version: 1.2.0-dev (build 13375, commit ad73927e6)",
+    "threads": 6,
+    "startup_ms": 504.87,
+    "image_max_tokens": 2048,
+    "paddle_layout_process_peak_rss_kib": 1172028,
+    "pages": [
+      {
+        "page": 1,
+        "elapsed_ms": 8039.11,
+        "peak_rss_kib": 2153076,
+        "peak_vram_mib": null,
+        "version": "version: 1.2.0-dev (build 13375, commit ad73927e6)",
+        "mode": "full PaddleOCR 1.8 layout + GGUF CPU",
+        "blocks": [
+          "text",
+          "text",
+          "text"
+        ]
+      },
+      {
+        "page": 2,
+        "elapsed_ms": 7941.37,
+        "peak_rss_kib": 2191868,
+        "peak_vram_mib": null,
+        "version": "version: 1.2.0-dev (build 13375, commit ad73927e6)",
+        "mode": "full PaddleOCR 1.8 layout + GGUF CPU",
+        "blocks": [
+          "text",
+          "text",
+          "text"
+        ]
+      },
+      {
+        "page": 3,
+        "elapsed_ms": 7469.65,
+        "peak_rss_kib": 2210524,
+        "peak_vram_mib": null,
+        "version": "version: 1.2.0-dev (build 13375, commit ad73927e6)",
+        "mode": "full PaddleOCR 1.8 layout + GGUF CPU",
+        "blocks": [
+          "text",
+          "text",
+          "text",
+          "text"
+        ]
+      },
+      {
+        "page": 4,
+        "elapsed_ms": 22331.5,
+        "peak_rss_kib": 2448180,
+        "peak_vram_mib": null,
+        "version": "version: 1.2.0-dev (build 13375, commit ad73927e6)",
+        "mode": "full PaddleOCR 1.8 layout + GGUF CPU",
+        "blocks": [
+          "text"
+        ]
+      },
+      {
+        "page": 5,
+        "elapsed_ms": 9235.42,
+        "peak_rss_kib": 2465416,
+        "peak_vram_mib": null,
+        "version": "version: 1.2.0-dev (build 13375, commit ad73927e6)",
+        "mode": "full PaddleOCR 1.8 layout + GGUF CPU",
+        "blocks": [
+          "text",
+          "text",
+          "text"
+        ]
+      }
+    ]
+  },
+  "peak_rss_method": "process Linux VmHWM; the layout and recognizer peaks are not a simultaneous total",
+  "caveats": [
+    "first page includes cold image encode; layout object initialization excluded from per-page timings",
+    "PaddleX warned that the llama.cpp backend ignored min_pixels and max_pixels; server cap set separately",
+    "no paid OCR, no GPU, and no actual whole-machine power measurement"
+  ]
+}

@@ -24,3 +24,11 @@ PWIKI_IMAGE=pwiki-mcp:local PWIKI_WORKER_E2E_IMAGE=pwiki-worker:local bash deplo
 6. 备份时先停写，SQLite 队列及归档要作为一个恢复集；保护并单独管理密钥。真机手机应走已授权专用 VPN；不把 Pwiki 或身份提供方直接暴露在公网。
 
 当前 worker 使用单机 SQLite，适合一台 Docker 主机上的独立进程，不把 SQLite 放到共享网络卷。跨主机安全租约、GPU 调度、长驻模型卸载仍是后续方案，不视作 Docker 本地队列已经验证的能力。
+
+## 独立向量 worker
+
+如需向量，先用本机已有的可信 q8 ONNX 模型，核对模型与 tokenizer 的哈希。单独构建 `worker/Dockerfile.vector`，不要给原生网关或 OCR worker 强制装模型。配置范例、版本键和断网验证命令在 [worker 文档](../worker/README.md#可选本地向量计算)。
+
+- Compose 增加 `-f ops/worker-vector.compose.yml --profile vector`，设置 `PWIKI_VECTOR_IMAGE`、`PWIKI_VECTOR_MODEL_DIR`、`PWIKI_VECTOR_STATE_DIR` 和 owner-only 的 `PWIKI_VECTOR_CONFIG_FILE`。
+- 策略中的 `sourcePath` 必须是 `/storage/<domain>/markdown`，`dataDir` 为 `/vector-state`，`modelDir` 为 `/vector-model`。登记和工作时使用同一份 `--vector-config` 字节及同一镜像版本。
+- 结果保留在单独的 Pwiki 语义索引目录。共享 HTTPS 网关仍默认关键词，不必常驻加载模型。不要把未复核的 OCR 结果送进向量；只处理 M3 已生成并校对哈希的 Markdown。

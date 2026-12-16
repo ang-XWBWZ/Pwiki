@@ -114,7 +114,8 @@ def metrics(gold: str, heard: str, kind: str) -> dict:
     details = None
     if labels:
         observed = re.sub(r"\s", "", got) if kind == "formula" else None
-        hits = sum(label in got.split() for label in labels) if observed is None else sum(label in observed for label in labels)
+        tokens = set(re.findall(r"(?<![\d.])\d+(?:\.\d+)?(?!\d)", got))
+        hits = sum(label in tokens for label in labels) if observed is None else sum(label in observed for label in labels)
         details = {"tokens_expected": len(labels), "tokens_found": hits, "layout_or_equivalence_verified": False}
     return {"characters_expected": len(ref), "character_edits": edits, "cer": round(edits / max(1, len(ref)), 4),
             "words_expected": len(ref.split()), "word_edits": word_edits,
@@ -146,16 +147,19 @@ def benchmark(work: Path, *, lang: str, tessdata: Path | None, paddle_dir: Path 
             if path.is_file() and path.stat().st_size <= 2 * 1024 * 1024:
                 payload = json.loads(path.read_text(encoding="utf-8"))
                 row["paddle_user_run"] = {**metrics(expected, payload["text"], kind),
-                    **{k: payload.get(k) for k in ("elapsed_ms", "peak_rss_kib", "peak_vram_mib", "version")}}
+                    **{k: payload.get(k) for k in ("elapsed_ms", "peak_rss_kib", "peak_vram_mib", "version", "mode")}}
         rows.append(row)
     eligible = sum(row["layer"] != "native" for row in rows)
+    imported = sum("paddle_user_run" in row for row in rows)
     return {"fixture": "Pwiki S1 synthetic, not representative of production", "runtime": platform.platform(),
-            "tesseract": signature[0], "pages": rows, "paddle_executed": False,
+            "tesseract": signature[0], "pages": rows, "paddle_executed": False, "paddle_executed_here": False,
+            "paddle_imported_pages": imported,
             "warm_cache_hit_rate": sum(row["tesseract"]["warm_cache_hit"] for row in rows) / len(rows),
             "simulated_deep_stage": {"manual_fixture_selection_pages": eligible,
                 "price_per_page_cny_example": 0.05, "hypothetical_total_cny": round(eligible * 0.05, 2),
                 "network_requests": 0, "actual_cloud_charge": 0},
-            "unverified": ["Paddle CPU/GPU performance", "real documents and Chinese or handwriting",
+            "unverified": (["Paddle CPU performance"] if not imported else []) + [
+                "Paddle GPU performance", "real documents and Chinese or handwriting in this fixture",
                 "semantic table/formula fidelity", "human correction time", "host power and GPU memory"]}
 
 

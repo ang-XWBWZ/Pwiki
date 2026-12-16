@@ -6,6 +6,7 @@ import argparse
 import base64
 import json
 import os
+import secrets
 from pathlib import Path
 import socket
 import subprocess
@@ -34,8 +35,10 @@ def rss_peak(pid):
     return None
 
 
-def request(url, payload=None, timeout=120):
+def request(url, payload=None, timeout=120, key=None):
     headers = {"Content-Type": "application/json"} if payload is not None else {}
+    if key:
+        headers["Authorization"] = "Bearer " + key
     body = json.dumps(payload).encode() if payload is not None else None
     with HTTP.open(Request(url, data=body, headers=headers), timeout=timeout) as response:
         data = response.read(4 * 1024 * 1024 + 1)
@@ -44,7 +47,7 @@ def request(url, payload=None, timeout=120):
     return json.loads(data)
 
 
-def direct(endpoint, image, number):
+def direct(endpoint, image, number, key):
     if image.stat().st_size > 16 * 1024 * 1024:
         raise ValueError("Page PNG exceeds 16 MiB")
     b64 = base64.b64encode(image.read_bytes()).decode("ascii")
@@ -54,12 +57,12 @@ def direct(endpoint, image, number):
             {"type": "image_url", "image_url": {"url": "data:image/png;base64," + b64}},
             {"type": "text", "text": TASKS[number]},
         ]}],
-    })
+    }, key=key)
     choice = result["choices"][0]
     return choice["message"]["content"], {"finish_reason": choice.get("finish_reason"), "usage": result.get("usage")}
 
 
-def official(endpoint, layout_dir):
+def official(endpoint, layout_dir, key):
     # With the recognizer and layout weights explicitly set, the CLI does not
     # download them. For guaranteed isolation run client and server in the same
     # network-disabled container/namespace.
@@ -69,7 +72,7 @@ def official(endpoint, layout_dir):
     pipeline = PaddleOCRVL(
         pipeline_version="v1.8", device="cpu", layout_detection_model_dir=str(layout_dir),
         use_doc_orientation_classify=False, use_doc_unwarping=False,
-        vl_rec_backend="llama-cpp-server", vl_rec_server_url=endpoint + "/v1",
+        vl_rec_backend="llama-cpp-server", vl_rec_server_url=endpoint + "/v1", vl_rec_api_key=key,
         vl_rec_api_model_name=ALIAS, use_layout_deform=True,
     )
     def run(image, _number):
@@ -115,24 +118,27 @@ def main():
         str(args.server.resolve()), "-m", str(args.model.resolve()), "--mmproj", str(args.projector.resolve()),
         "--alias", ALIAS, "--host", "127.0.0.1", "--port", str(port), "-c", "12288", "--parallel", "1",
         "-ngl", "0", "--no-mmproj-offload", "-t", str(args.threads), "-tb", str(args.threads),
-        "--image-max-tokens", str(args.image_max_tokens),
+        "--image-max-tokens", str(args.image_max_tokens), "--cors-origins", "localhost", "--no-cors-credentials",
     ]
+    key = secrets.token_urlsafe(32)
+    child_env = {name: os.environ[name] for name in ("PATH", "HOME", "LD_LIBRARY_PATH", "LANG") if name in os.environ}
+    child_env["LLAMA_API_KEY"] = key
     with (args.out / "server.log").open("w") as log:
         started = time.perf_counter()
-        process = subprocess.Popen(server_args, stdout=log, stderr=subprocess.STDOUT)
+        process = subprocess.Popen(server_args, stdout=log, stderr=subprocess.STDOUT, env=child_env)
         try:
             for _ in range(240):
                 if process.poll() is not None:
                     raise RuntimeError("Local engine failed to start; see server.log")
                 try:
-                    request(endpoint + "/health", timeout=2)
+                    request(endpoint + "/health", timeout=2, key=key)
                     break
                 except (URLError, TimeoutError):
                     time.sleep(0.5)
             else:
                 raise RuntimeError("Local engine did not become ready")
             startup_ms = round((time.perf_counter() - started) * 1000, 2)
-            runner = official(endpoint, args.layout_dir) if args.layout_dir else lambda p, n: direct(endpoint, p, n)
+            runner = official(endpoint, args.layout_dir, key) if args.layout_dir else lambda p, n: direct(endpoint, p, n, key)
             pages = []
             for number in args.page or list(TASKS):
                 where = args.images / f"page-{number}.png"

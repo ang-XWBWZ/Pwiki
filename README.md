@@ -14,6 +14,10 @@ Pwiki 让你从项目文档里找出原文，带着文件、行号和内容哈�
 
 此功能尚未包含在 npm 1.4.0。已安装依赖的仓库可执行 `npx tsc -b cli mcp`，再用 `node cli/dist/index.js connect "/absolute/path/to/notes"` 生成本地配置。详见 [MCP 任务交接与版本检查](mcp/README.md#任务交接)。
 
+## Docker 工作栈（源码版）
+
+用 [Docker 自托管与工作栈](ops/README.md) 部署 HTTPS MCP，以及独立的断网入库、OCR 复核和向量 worker。查看 [里程碑验证记录](docs/roadmap-verification.md) 区分已实测的能力和部署前仍需验证的场景。此分支未替代已发布的 1.4.0。
+
 ## 1.4.0 更新
 
 - **接入更简单**　`pwiki connect` 生成使用绝对路径的 MCP 配置。指定 `WIKI_SOURCE` 后，服务在连接时同步该目录的关键词索引。
