@@ -38,6 +38,13 @@ node --test --test-name-pattern 'M1\.' mcp/test/agent.test.mjs
 
 ## M2 · 个人共享域
 
+2026-12-16 · [自托管与验收手册](../mcp/remote/README.md) · [HTTPS 测试](../mcp/remote/test/server.test.mjs)
+
+- [x] 本机 HTTPS Streamable HTTP 已接入真实 M1 纪要。保留 stdio；服务端只向预配置项目转发允许的工具。
+- [x] 使用合成 OAuth 提供方、受信任测试 CA 和真实 SDK 客户端，验证项目权限、只读、双项目隔离、撤权、重启接续和无索引恢复。
+- [ ] 用指定自托管主机、真实 OAuth 服务和电脑/手机跨网，通过真实客户端登录并复跑上述场景。尚未部署；不把合成身份或回环客户端记作真机验收。
+
+
 - [ ] 保留 stdio。多端先共用一台自托管服务器。远程采用 Streamable HTTP、HTTPS 和 MCP 授权。按域、项目和操作验权，禁止任意加载主机目录。
 - [ ] 电脑和手机跨网络交接。验证只读、撤权、搜索与缓存隔离。重启和恢复备份后复测。暂缓离线双向同步。
 
