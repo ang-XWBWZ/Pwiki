@@ -1,0 +1,74 @@
+{
+  "T01": {
+    "case": "identity",
+    "arm": "A"
+  },
+  "T02": {
+    "case": "ocr",
+    "arm": "A"
+  },
+  "T03": {
+    "case": "hardware",
+    "arm": "A"
+  },
+  "T04": {
+    "case": "advisory",
+    "arm": "OFF"
+  },
+  "T05": {
+    "case": "advisory",
+    "arm": "B"
+  },
+  "T06": {
+    "case": "advisory",
+    "arm": "A"
+  },
+  "T07": {
+    "case": "identity",
+    "arm": "B"
+  },
+  "T08": {
+    "case": "hardware",
+    "arm": "B"
+  },
+  "T09": {
+    "case": "ocr",
+    "arm": "OFF"
+  },
+  "T10": {
+    "case": "stale",
+    "arm": "A"
+  },
+  "T11": {
+    "case": "stale",
+    "arm": "B"
+  },
+  "T12": {
+    "case": "handoff",
+    "arm": "B"
+  },
+  "T13": {
+    "case": "handoff",
+    "arm": "A"
+  },
+  "T14": {
+    "case": "stale",
+    "arm": "OFF"
+  },
+  "T15": {
+    "case": "ocr",
+    "arm": "B"
+  },
+  "T16": {
+    "case": "identity",
+    "arm": "OFF"
+  },
+  "T17": {
+    "case": "hardware",
+    "arm": "OFF"
+  },
+  "T18": {
+    "case": "handoff",
+    "arm": "OFF"
+  }
+}
