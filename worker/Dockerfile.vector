@@ -1,0 +1,11 @@
+# Local, compatible Debian Bookworm amd64/arm64 images, built from this checkout.
+ARG GATEWAY_IMAGE=pwiki-mcp:local
+ARG WORKER_IMAGE=pwiki-worker:local
+FROM ${GATEWAY_IMAGE} AS gateway
+FROM ${WORKER_IMAGE}
+COPY --from=gateway /usr/local/bin/node /usr/local/bin/node
+COPY --from=gateway /opt/pwiki/node_modules/ /app/node_modules/
+COPY --from=gateway /opt/pwiki/core/package.json /app/core/
+COPY --from=gateway /opt/pwiki/core/dist/ /app/core/dist/
+COPY --from=gateway /opt/pwiki/core/resources/ /app/core/resources/
+COPY worker/pwiki_worker.py worker/vector-worker.mjs /app/worker/

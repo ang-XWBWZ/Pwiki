@@ -1,0 +1,4 @@
+**
+!worker/
+!worker/pwiki_worker.py
+!worker/vector-worker.mjs

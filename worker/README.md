@@ -4,7 +4,7 @@
 
 ## 本机
 
-准备分开的、本地磁盘上的 `queue`、`archive`、`inbox` 和凭据目录。队列与归档不能互相嵌套；队列只允许属主访问。将准许处理的文件放在自选的 `inbox`。
+使用 Python 3.11+。准备分开的、本地磁盘上的 `queue`、`archive`、`inbox` 和凭据目录。队列与归档不能互相嵌套；队列只允许属主访问。将准许处理的文件放在自选的 `inbox`。
 
 ```sh
 umask 077
@@ -34,9 +34,30 @@ PWIKI_SMOKE_OCR=1 sh worker/smoke-docker.sh pwiki-worker:local
 
 容器默认非 root；匹配宿主私有目录的 UID/GID。生产运行参照 smoke 脚本中的 worker 调用：队列卷、M3 归档卷和只读凭据卷，`--network none`、不发布端口。管理员入队用单独的一次性容器，只读挂载放行的 inbox；计算进程不挂载 inbox。使用相同容器镜像完成入队和执行；保存下述目录时不要把 SQLite 的 WAL 文件分开复制。
 
+## 可选：本地向量计算
+
+默认入队不会启用 embedding。预先离线准备本地 ONNX 模型和只读向量配置，然后在入队和 worker 命令上都附加 `--vector-config /etc/pwiki-vector/vector.json`。向量配置需包含与归档一致的 `domain` 和绝对 `sourcePath`（例如 `/storage/personal/markdown`），其余字段参见向量入口。两端使用相同脚本和配置字节；配置改动会生成不同工单，原生节点不会误领。
+
+从同一 checkout 已构建的网关以及基础 worker 镜像构建向量镜像：
+
+```sh
+docker build -f worker/Dockerfile.vector -t pwiki-worker:vector \
+  --build-arg GATEWAY_IMAGE=pwiki-mcp:local --build-arg WORKER_IMAGE=pwiki-worker:local .
+```
+
+向量节点仍须用 `--network none`，只读挂载模型与配置，仅写入为该项目分配的向量状态目录，禁止多个独立服务同时写同一状态目录。节点用原生入库产生的 Markdown 的确切 SHA-256 验证输入，固定执行受控 Node 入口；OCR 复核稿不会作为向量语料。队列结果只记是否入索引、文档 ID 和计数，不保留模型路径或向量。按一个主机上的受信本地实例设计，不连接第三方 embedding 或模型下载服务。
+
 ## 验收与限制
 
 - `python3 -m unittest discover -s worker -p test_worker.py`：任务重启后的存续；无节点时原件可读；租约争抢只一方成功；到期、撤权和重领后旧节点不能完成；失败退避与重试上限；重复提交及两个读取方复用产物；真实 M3 CLI 写出索引 Markdown。
 - 入队键包含域、内容 SHA-256、扩展名和 M3 脚本版本。同字节、同格式可复用；不同版本的 worker 不会默默执行旧任务。升级前排空旧版本或明确重入队；旧状态可以查询。失败不打开云回退。
 - 队列是本地 SQLite WAL。多进程可以在同一本地卷争抢租约，但不要放到 NFS，也不能把共享数据库访问当作不可信节点之间的权限隔离。Docker 建议每个信任域单独配置卷和运行账号。未实现跨主机领取、GPU 调度、常驻模型闲置卸载或多副本共享数据库。
 - 任务可能在解析完成但任务提交之前中断，重领时可再执行一次。固定每份原件的 M3 文档 ID，M3 的内容缓存和独立手工修订保证不重复生成逻辑原件，不承诺子进程只运行一次。建议停写后备份队列和归档；部署前演练恢复。存储中的无引用对象不自动删除。
+
+已有匹配的量化本地 ONNX 模型时，可用同一个受限运行方式验证独立容器：
+
+```sh
+sh worker/smoke-vector-docker.sh pwiki-worker:vector /absolute/local-model DIMENSION
+```
+
+该脚本只处理临时合成文档，验证向量计数和维度，不挂载个人知识库。

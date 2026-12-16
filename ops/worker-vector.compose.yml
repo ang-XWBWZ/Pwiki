@@ -1,0 +1,49 @@
+# Optional third Compose file, alongside deploy/compose.yml and worker.compose.yml.
+services:
+  worker-vector:
+    image: ${PWIKI_VECTOR_IMAGE:-pwiki-worker-vector:local}
+    pull_policy: never
+    user: "${PWIKI_UID:-1000}:${PWIKI_GID:-1000}"
+    profiles: [vector]
+    init: true
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 96
+    mem_limit: "${PWIKI_VECTOR_MEMORY:-4g}"
+    cpus: "${PWIKI_VECTOR_CPUS:-4}"
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=512m
+    volumes:
+      - type: bind
+        source: ${PWIKI_QUEUE_DIR:-/nonexistent/pwiki-queue}
+        target: /queue
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${PWIKI_ARCHIVE_DIR:-/nonexistent/pwiki-archive}
+        target: /storage
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${PWIKI_WORKER_CREDENTIAL_FILE:-/nonexistent/pwiki-worker-credential}
+        target: /secrets/worker.token
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${PWIKI_VECTOR_CONFIG_FILE:-/nonexistent/pwiki-vector-policy}
+        target: /secrets/vector-policy.json
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${PWIKI_VECTOR_MODEL_DIR:-/nonexistent/pwiki-vector-model}
+        target: /vector-model
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${PWIKI_VECTOR_STATE_DIR:-/nonexistent/pwiki-vector-state}
+        target: /vector-state
+        bind: { create_host_path: false }
+    command: ["--queue-root", "/queue", "serve", "--domain", "${PWIKI_WORKER_DOMAIN:-personal}",
+      "--worker", "${PWIKI_WORKER_ID:-cpu-a}", "--credential-file", "/secrets/worker.token",
+      "--storage", "/storage", "--vector-config", "/secrets/vector-policy.json"]

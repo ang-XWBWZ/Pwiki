@@ -8,8 +8,9 @@ import subprocess
 import sys
 import time
 import unittest
+from unittest.mock import patch
 
-from pwiki_worker import INGEST, OCR, Queue, QueueError, LeaseLost, parser_version, native_handler, secret_from_file
+from pwiki_worker import INGEST, OCR, Queue, QueueError, LeaseLost, parser_version, native_handler, secret_from_file, load_vector_policy
 
 HERE = Path(__file__).resolve().parent
 VERSION = "1" * 64
@@ -224,6 +225,58 @@ time.sleep(30)
             self.assertNotIn("text", page)
         self.assertFalse(Path(result["manual_path"]).exists())
         self.assertEqual(len(list((storage / "alpha" / "markdown").glob("*.md"))), 1)
+
+    @unittest.skipUnless(INGEST.is_file() and shutil.which("node"), "M3 ingest or local Node unavailable")
+    def test_optional_vector_policy_is_versioned_domain_bound_and_fenced(self):
+        mock = self.home / "fixture-vector.mjs"
+        mock.write_text("""
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+const params = new Map();
+for (let i=2;i<process.argv.length;i+=2) params.set(process.argv[i], process.argv[i+1]);
+const policy = JSON.parse(readFileSync(params.get('--config'), 'utf8'));
+const markdown = params.get('--markdown');
+const digest = createHash('sha256').update(readFileSync(markdown)).digest('hex');
+if (policy.domain !== params.get('--domain') || dirname(markdown) !== policy.sourcePath
+    || digest !== params.get('--sha256') || process.env.HF_HUB_OFFLINE !== '1'
+    || policy.revision !== 1 || !readFileSync(markdown, 'utf8').includes('Pwiki fixture')) process.exit(2);
+console.log(JSON.stringify({domain:policy.domain, document_id:params.get('--document-id'),
+    indexed:true, markdown_sha256:digest, chunks:1, audit_secret:'must not survive allowlist'}));
+""", encoding="utf-8")
+        storage = self.home / "storage"
+        storage.mkdir()
+        policy_file = self.home / "vector.json"
+        config = {"domain": "alpha", "sourcePath": str(storage / "alpha" / "markdown"), "revision": 1}
+        policy_file.write_text(json.dumps(config), encoding="utf-8")
+        policy = load_vector_policy(policy_file, "alpha")
+        with self.assertRaises(QueueError):
+            load_vector_policy(policy_file, "beta")
+        with patch("pwiki_worker.VECTOR", mock):
+            version = parser_version(vector_policy=policy)
+            self.assertNotEqual(version, parser_version())
+            # A rotated config yields a different job identity. The already selected
+            # task still sends the pinned, trusted original config bytes, not a live read.
+            policy_file.write_text(json.dumps({**config, "revision": 2}), encoding="utf-8")
+            self.assertNotEqual(parser_version(vector_policy=load_vector_policy(policy_file, "alpha")), version)
+            real = Queue(self.root)
+            job = real.enqueue("alpha", self.inbox, self.source.name, version)["job_id"]
+            self.assertIsNone(real.claim("alpha", "a", self.a, parser_version()))
+            lease = real.claim("alpha", "a", self.a, version, ttl=20)
+            self.assertEqual(native_handler(real, lease, self.a, 20, storage, 20, vector_policy=policy), "done")
+            result = real.show("alpha", job)["result"]["vector"]
+            self.assertTrue(result["indexed"])
+            self.assertEqual(result["chunks"], 1)
+            self.assertNotIn("audit_secret", result)
+            self.assertFalse(list(self.root.glob(".vector-policy-*")))
+            wrong = load_vector_policy(policy_file, "alpha")
+            wrong = type(wrong)(wrong.contents, "alpha", storage / "beta" / "markdown")
+            version = parser_version(vector_policy=wrong)
+            self.source.write_text("Different input for a different job.\n", encoding="utf-8")
+            job = real.enqueue("alpha", self.inbox, self.source.name, version)["job_id"]
+            lease = real.claim("alpha", "a", self.a, version, ttl=20)
+            self.assertEqual(native_handler(real, lease, self.a, 20, storage, 20, vector_policy=wrong), "failed")
+            self.assertEqual(real.show("alpha", job)["error"], "vector_project_source_mismatch")
 
 
 if __name__ == "__main__":

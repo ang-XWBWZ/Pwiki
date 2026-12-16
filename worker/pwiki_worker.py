@@ -23,12 +23,14 @@ from dataclasses import dataclass
 ROOT = Path(__file__).resolve().parent.parent
 INGEST = ROOT / "ingest" / "ingest.py"
 OCR = ROOT / "ocr" / "run_ocr.py"
+VECTOR = ROOT / "worker" / "vector-worker.mjs"
 ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\Z")
 HEX = re.compile(r"[a-f0-9]{64}\Z")
 LANG = re.compile(r"[A-Za-z0-9_]{1,16}(?:\+[A-Za-z0-9_]{1,16}){0,3}\Z")
 EXTENSIONS = {".txt", ".md", ".markdown", ".html", ".htm", ".docx", ".xlsx", ".pptx", ".pdf"}
 MAX_INPUT = 64 * 1024 * 1024
 MAX_OUTPUT = 1024 * 1024
+MAX_VECTOR_CONFIG = 64 * 1024
 
 
 class QueueError(Exception):
@@ -57,13 +59,46 @@ class Lease:
     attempt: int
 
 
+@dataclass(frozen=True)
+class VectorPolicy:
+    contents: bytes
+    domain: str
+    source_path: Path
+
+
+def load_vector_policy(path: Path | None, domain: str) -> VectorPolicy | None:
+    if path is None:
+        return None
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_size > MAX_VECTOR_CONFIG
+                or (os.name != "nt" and info.st_mode & 0o022)):
+            raise QueueError("Vector policy must be a bounded, trusted configuration file.")
+        with os.fdopen(os.dup(fd), "rb") as config:
+            contents = config.read(MAX_VECTOR_CONFIG + 1)
+        if len(contents) > MAX_VECTOR_CONFIG:
+            raise QueueError("Vector configuration exceeds its local limit.")
+        config = json.loads(contents)
+        if not isinstance(config, dict) or config.get("domain") != identifier(domain):
+            raise QueueError("Vector policy must bind the requested domain.")
+        source = config.get("sourcePath")
+        if not isinstance(source, str) or not Path(source).is_absolute() or ".." in Path(source).parts:
+            raise QueueError("Vector policy sourcePath must be an absolute Markdown directory.")
+        return VectorPolicy(contents, domain, Path(source))
+    except (ValueError, UnicodeError) as error:
+        raise QueueError("Invalid local vector configuration.") from error
+    finally:
+        os.close(fd)
+
+
 def identifier(value: str) -> str:
     if not ID.fullmatch(value):
         raise QueueError("Invalid domain or worker ID.")
     return value
 
 
-def parser_version(path: Path = INGEST, ocr_lang=None) -> str:
+def parser_version(path: Path = INGEST, ocr_lang=None, vector_policy=None) -> str:
     if ocr_lang is not None and not LANG.fullmatch(ocr_lang):
         raise QueueError("Invalid local OCR language.")
     try:
@@ -73,9 +108,13 @@ def parser_version(path: Path = INGEST, ocr_lang=None) -> str:
             digest.update(b"\x00pwiki-local-tesseract-v1\x00")
             digest.update(ocr_lang.encode("ascii") + b"\x00")
             digest.update(hashlib.sha256(OCR.read_bytes()).digest())
+        if vector_policy is not None:
+            digest.update(b"\x00pwiki-local-vector-v1\x00")
+            digest.update(hashlib.sha256(VECTOR.read_bytes()).digest())
+            digest.update(hashlib.sha256(vector_policy.contents).digest())
         return digest.hexdigest()
     except OSError as e:
-        raise QueueError("Build or mount the required native ingest / OCR script first.") from e
+        raise QueueError("Build or mount the required local ingest, OCR, or vector script first.") from e
 
 
 def canonical_directory(path: Path, *, create=False) -> Path:
@@ -370,6 +409,8 @@ class Queue:
 def run_phase(queue, lease, secret, ttl, deadline, args, name, output_limit=MAX_OUTPUT):
     env = {name: os.environ[name] for name in ("PATH", "LANG", "LC_ALL", "SYSTEMROOT") if name in os.environ}
     env["PYTHONUTF8"] = "1"
+    if name == "local_vector":
+        env.update(HOME=str(queue.root), HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
     if time.monotonic() >= deadline:
         raise WorkerFailure(name + "_timed_out")
     with tempfile.TemporaryFile(dir=queue.root) as output:
@@ -412,7 +453,42 @@ def run_phase(queue, lease, secret, ttl, deadline, args, name, output_limit=MAX_
                 process.wait()
 
 
-def native_handler(queue, lease, secret, ttl, storage, timeout, ocr_lang=None):
+def vector_handler(queue, lease, secret, ttl, storage, deadline, native, policy):
+    domain_root = storage / identifier(lease.domain)
+    expected = domain_root / "markdown"
+    if (policy.domain != lease.domain or policy.source_path != expected
+            or expected.resolve(strict=True) != expected):
+        raise WorkerFailure("vector_project_source_mismatch", retryable=False)
+    if not isinstance(native.get("markdown_path"), str):
+        raise WorkerFailure("invalid_vector_document", retryable=False)
+    markdown = Path(native["markdown_path"])
+    if (markdown.parent != expected or markdown.suffix != ".md" or markdown.is_symlink()
+            or not markdown.is_file() or markdown.stat().st_size > MAX_INPUT
+            or not ID.fullmatch(native.get("document_id", ""))):
+        raise WorkerFailure("invalid_vector_document", retryable=False)
+    with markdown.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    # Pin the validated configuration bytes; live config rotation cannot change a running job.
+    with tempfile.NamedTemporaryFile(dir=queue.root, prefix=".vector-policy-", delete=False) as config:
+        snapshot = Path(config.name)
+        config.write(policy.contents)
+    try:
+        command = ["node", str(VECTOR), "--config", str(snapshot), "--domain", lease.domain,
+                   "--document-id", native["document_id"], "--markdown", str(markdown), "--sha256", digest]
+        result = run_phase(queue, lease, secret, ttl, deadline, command, "local_vector")
+        if (result.get("domain") != lease.domain or result.get("document_id") != native["document_id"]
+                or result.get("indexed") is not True or result.get("markdown_sha256") != digest):
+            raise WorkerFailure("invalid_local_vector_output", retryable=False)
+        # Keep only the verified scope and counts in the queue receipt, never local model paths or vectors.
+        summary = {key: result[key] for key in ("domain", "document_id", "indexed", "markdown_sha256")}
+        summary.update({key: result[key] for key in ("chunks", "vectors", "reused", "dimension", "newly_generated")
+                        if isinstance(result.get(key), (int, bool))})
+        return summary
+    finally:
+        snapshot.unlink(missing_ok=True)
+
+
+def native_handler(queue, lease, secret, ttl, storage, timeout, ocr_lang=None, vector_policy=None):
     deadline = time.monotonic() + timeout
     source = queue.source_path(lease.domain, lease.sha256, lease.extension)
     if not source.is_file():
@@ -445,6 +521,8 @@ def native_handler(queue, lease, secret, ttl, storage, timeout, ocr_lang=None):
                           "cache_hit": page["cache_hit"], "manual_review_required": True}
                          for page in proposals["pages"]]
                 result["ocr"] = {"state": "review_required", "indexed": False, "pages": pages}
+        if vector_policy is not None:
+            result["vector"] = vector_handler(queue, lease, secret, ttl, storage, deadline, result, vector_policy)
         queue.complete(lease, secret, result)
         return "done"
     except WorkerFailure as error:
@@ -464,6 +542,7 @@ def main():
             p.add_argument("--credential-file", type=Path, required=True)
         if action in ("enqueue", "work-once", "serve"):
             p.add_argument("--ocr-lang", help="Optional local-only Tesseract language; use same worker policy when enqueuing")
+            p.add_argument("--vector-config", type=Path, help="Optional trusted local ONNX vector policy JSON; use same bytes when enqueuing")
         if action == "enqueue":
             p.add_argument("--inbox", type=Path, required=True)
             p.add_argument("--input", required=True)
@@ -485,7 +564,9 @@ def main():
         elif args.action == "revoke":
             result = {"revoked": queue.revoke(args.domain, args.worker)}
         elif args.action == "enqueue":
-            result = queue.enqueue(args.domain, args.inbox, args.input, parser_version(ocr_lang=args.ocr_lang), args.max_attempts)
+            policy = load_vector_policy(args.vector_config, args.domain)
+            version = parser_version(ocr_lang=args.ocr_lang, vector_policy=policy)
+            result = queue.enqueue(args.domain, args.inbox, args.input, version, args.max_attempts)
         elif args.action == "show":
             result = queue.show(args.domain, args.job)
         else:
@@ -495,12 +576,16 @@ def main():
             if storage.is_relative_to(queue.root) or queue.root.is_relative_to(storage):
                 raise QueueError("Use separate, non-nested queue and ingest storage roots.")
             secret = secret_from_file(args.credential_file)
-            version = parser_version(ocr_lang=args.ocr_lang)
+            policy = load_vector_policy(args.vector_config, args.domain)
+            if policy is not None and policy.source_path != storage / args.domain / "markdown":
+                raise QueueError("Vector sourcePath must exactly match this domain's Markdown directory.")
+            version = parser_version(ocr_lang=args.ocr_lang, vector_policy=policy)
             while True:
                 lease = queue.claim(args.domain, args.worker, secret, version, args.lease_seconds)
                 if lease:
                     try:
-                        state = native_handler(queue, lease, secret, args.lease_seconds, storage, args.job_timeout, args.ocr_lang)
+                        state = native_handler(queue, lease, secret, args.lease_seconds, storage,
+                                               args.job_timeout, args.ocr_lang, policy)
                     except OSError:
                         state = queue.fail(lease, secret, "native_ingest_worker_error")
                     result = {"job_id": lease.job_id, "state": state}
