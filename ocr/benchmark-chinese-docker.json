@@ -1,0 +1,12 @@
+{
+  "case": "one synthetic Simplified Chinese/English scan",
+  "engine": "Docker Tesseract chi_sim+eng",
+  "expected": "Pwiki 本地知识库验收 任务进度:已经验证关键词检索。 下一步:复测扫描件导入,核对原件第 7 页。 表格金额 12.50 元,公式单独复核。",
+  "recognized": "Pwiki 本地知识库验收 任务进度 : 已经验证关键词检索。 下一步 : 复测扫描件导入,核对原件第 7 页。 表格金额 12.50 元,公式单独复核。",
+  "non_whitespace_characters": 65,
+  "edits_without_whitespace": 0,
+  "cer_without_whitespace": 0.0,
+  "wall_ms_including_container_start": 667.84,
+  "requires_review": true,
+  "cloud_requests": 0
+}
