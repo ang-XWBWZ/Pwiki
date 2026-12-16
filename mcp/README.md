@@ -1,6 +1,6 @@
 # @llangtop/pwiki-mcp
 
-Pwiki 为支持 stdio MCP 的客户端提供 28 个工具。Agent 可以检索本地 Markdown、引用具体行、恢复项目决策并发现过期证据。需要 Node.js 22 或更高版本。
+Pwiki 为支持 stdio MCP 的客户端提供本地检索、任务交接、项目决策和引用复核。需要 Node.js 22 或更高版本。当前源码有 31 个工具，已发布的 1.4.0 有 28 个。
 
 ## 安装
 
@@ -49,7 +49,7 @@ node cli/dist/index.js connect "/absolute/path/to/notes"
 
 调用 `wiki_context` 并传入 `{"query":"如何校验写入结果"}`，从 `passages` 选出支持结论的原文。默认最多返回 5 段原文和 5 个决策，`budget` 限制原文与决策正文的合计 UTF-16 长度，默认 3000，不含元数据。检查 `truncated` 与 `refresh`。需要完整原文时按 source ID 和 path 读取。
 
-仅在用户要求保存时调用 `wiki_remember`，传入短名称 `key`、包含原因的 `decision` 以及原样复制的 `passages[i].citation`。记录保存为当前数据目录下的 Markdown 领域文件。再次调用 `wiki_context`，省略 query，即可检查该项目的记录。有 query 时只显示命中文档关联的记录。
+仅在用户要求保存时调用 `wiki_remember`，传入短名称 `key`、包含原因的 `decision` 以及原样复制的 `passages[i].citation`。记录保存为当前数据目录下的 Markdown 领域文件。再次调用 `wiki_context`，省略 query，源码版加 `projectOnly: true` 查看决策。有 query 时只显示命中文档关联的记录。
 
 | 状态 | 含义 |
 | --- | --- |
@@ -58,6 +58,42 @@ node cli/dist/index.js connect "/absolute/path/to/notes"
 | `unavailable` | 来源不可用或文件已移走。不会自动切换到同名文件。 |
 
 刷新后重新检查证据，确认替换时再传入新 citation 和旧记录的 `revision` 作为 `previousRevision`。校验覆盖单份 Markdown 文本。其他文档更新或现实情况变化需要人来判断。领域文件是供核查的资料，不能授予操作权限。
+
+## 任务交接
+
+以下适用于源码版。在仓库根目录完成依赖安装后运行 `npx tsc -b cli mcp`。通过 `node cli/dist/index.js connect "/absolute/path/to/notes"` 取得配置。确认客户端工具列表中有 `wiki_checkpoint`。
+
+1. `wiki_status` 确认项目。`wiki_context({source})` 有任务时只列候选摘要。用 `taskOffset` 接着读 `nextTaskOffset`。默认优先列进行中任务，已完成、取消、撤销的任务需 `includeClosed: true`。
+2. 按用户意图匹配，有歧义先问。选定后传 `{source, taskId}` 恢复一项进度。查原文另传 `query`，查决策另传 `projectOnly: true`。不混用任务和文档范围。
+3. 用户要求保存时，向 `wiki_checkpoint` 提交完整纪要。下面示例使用默认项目。多项目时加上 `source`。关联文件时把同项目 `wiki_read_entry` 返回的 `reference` 放入 `references` 数组，最多 8 份。
+
+```json
+{
+  "taskId": "markdown-import",
+  "id": "run-1",
+  "title": "复测 Markdown 导入",
+  "author": "Agent A",
+  "authorization": "user",
+  "verified": "关键词测试通过，命中示例文档。",
+  "unverified": "中文文件名尚未复测。",
+  "pendingDecision": "是否启用混合搜索待确认。",
+  "next": "导入含中文文件名的样本。"
+}
+```
+
+同一任务每次追加使用新 `id`，并把当前 `checkpoint.id` 作为 `previousId`。原请求重试复用原 ID，返回 `saved: false`。版本冲突先重读。更正写入完整新内容。撤销只传标识、标题、作者、授权、`previousId` 和 `status: "retracted"`。旧记录保留，不会自动恢复。任务状态可选 `active`（默认）、`pending`、`paused`、`blocked`、`completed`、`cancelled` 或 `retracted`。
+
+用 `wiki_context({source, taskId})` 回读。用 `wiki_minutes({source, taskId})` 倒序查看历史，按 `nextOffset` 翻页。当前记录只在第一页首条。标题和进度正文受 `budget` 限制，元数据另计。遇到 `truncated` 时加大预算再判断。
+
+无引用的纪要标为 `origin: "session"`。无版本依据时返回 `unverified`。文件哈希未变只证明文件一致，不证明测试已通过。任一引用变化或缺失时隐藏该条进度，返回 `review` 或 `unavailable`。
+
+服务端不会自行读取聊天。`authorization: "user"` 由宿主声明用户已授权，不能代替宿主的权限检查。自动记录另需明确启用 `PWIKI_AUTO_CHECKPOINT=1` 并传 `authorization: "policy"`。纪要不会自动成为长期决策。
+
+### 文件版本与恢复
+
+- 用 `wiki_list_files` 按 `source` 和可选 `pathPrefix` 列索引路径。将 `nextOffset` 作为下一页 `offset`。
+- **调用变更**　源码版修改、改标题或移动文件时，必须将 `wiki_read_entry` 返回的 `revision` 作为 `previousRevision`。遇到 `REVISION_CONFLICT`，重读原文并合并。并发保护覆盖共享同一 `WIKI_HOME` 的新版 stdio 写入进程。外部编辑器、旧客户端直写和多主机写入不在此范围内。
+- 停写后备份原始 Markdown 目录，以及 `WIKI_HOME` 下的 `config.json`、`.checkpoints/`（含授权来源及历史关系）和 `areas/`（含决策）。保留隐藏目录。宿主授权策略单独管理。恢复到空数据目录后，将原件放回原绝对路径，用 `wiki_refresh` 重建对应源索引，再核对引用。源 ID 依赖路径，更换路径需另行迁移。
 
 ## MCP 发现与操作说明
 
@@ -77,6 +113,9 @@ node cli/dist/index.js connect "/absolute/path/to/notes"
 | 工具 | 说明 |
 |------|------|
 | `wiki_context` | 项目概览、决策复核和带引用的任务上下文 |
+| `wiki_checkpoint` | 按授权追加一份完整的任务纪要 |
+| `wiki_minutes` | 分页回顾一项任务的历史 |
+| `wiki_list_files` | 分页列出一个源内的 Markdown 路径 |
 | `wiki_remember` | 保存已确认的决策及其原文引用 |
 | `wiki_search` | 搜索，默认 hybrid；可指定 `source` + `pathPrefix` |
 | `wiki_read_entry` | 按相对路径读全文；建议传入搜索结果的 `sourceId` |

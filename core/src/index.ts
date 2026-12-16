@@ -5,6 +5,10 @@ export type { EngineConfig } from "./WikiEngine.js";
 export type { SourceChanges } from "./lib/indexer-scan.js";
 export type { Citation, ContextOptions, ProjectContext, RememberInput } from "./lib/project-context.js";
 export { verifySearchPage } from "./lib/project-context.js";
+export { CheckpointError, taskStatuses } from "./lib/checkpoints.js";
+export type { FileReference, CheckpointInput, CheckpointView, TaskSummary, TaskStatus } from "./lib/checkpoints.js";
+export { withWorkspaceWrite } from "./lib/workspace-write.js";
+export { markdownHash } from "./lib/parser.js";
 export type { BackgroundQueueStatus } from "./lib/background-queue.js";
 
 export { initWikiConfig, setWikiHome, wikiHome } from "./config.js";

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -235,6 +235,268 @@ test("an unusable data directory still allows discovery and a recovery hint", as
     assert.equal(status.state, "setup_error");
     assert.match(status.next, /WIKI_HOME/);
     assert.equal((await call("wiki_context", {}, true)).code, "HOME_UNAVAILABLE");
+  });
+});
+
+test("M1.1: a new stdio client resumes a unique task and must disambiguate two imports", async t => {
+  const { project, dir, env } = fixture(t);
+  const other = join(dir, "other");
+  mkdirSync(join(other, "docs"), { recursive: true });
+  const path = "docs/guide.md";
+  writeFileSync(join(other, path), "OTHERONLY");
+  const options = { ...env, WIKI_SOURCE: project };
+  const request = {
+    authorization: "user", author: "A", id: "run-1", taskId: "markdown", title: "复测 Markdown 导入",
+    verified: "关键词检索已通过", next: "复测 Markdown 导入",
+  };
+  await connect(options, async (call, client) => {
+    const status = await call("wiki_status");
+    assert.equal(status.state, "keyword");
+    const second = await call("wiki_load", { path: other });
+    const file = await call("wiki_read_entry", { path });
+    assert.equal(file.content, note);
+    const tools = (await client.listTools()).tools.map(tool => tool.name);
+    assert(tools.includes("wiki_checkpoint"), "No checkpoint tool for session handoff");
+    const saved = await call("wiki_checkpoint", { ...request, references: [file.reference] });
+    assert(saved.saved);
+    await call("wiki_checkpoint", { ...request, source: second.sourceId, title: "OTHERONLY" });
+  });
+  // No checkpoint ID, file path, or previous conversation is supplied to the new session.
+  await connect(options, async call => {
+    const { sourceId } = await call("wiki_status");
+    const overview = await call("wiki_context");
+    assert.equal(overview.tasks.length, 1);
+    assert.equal(overview.tasks[0].title, "复测 Markdown 导入");
+    assert(!JSON.stringify(overview).includes(request.verified));
+    const { checkpoint } = await call("wiki_context", { taskId: overview.tasks[0].taskId });
+    assert.equal(checkpoint.verified, request.verified);
+    assert.equal(checkpoint.next, request.next);
+    const [ref] = checkpoint.references;
+    assert.equal(ref.state, "unchanged");
+    assert.equal(ref.sourceId, sourceId);
+    assert.equal((await call("wiki_read_entry", { source: ref.sourceId, path: ref.path })).content, note);
+    await call("wiki_checkpoint", { ...request, taskId: "pdf", title: "复测 PDF 导入", next: "复测 PDF 导入" });
+    const ambiguous = await call("wiki_context");
+    assert.deepEqual(ambiguous.tasks.map(t => t.taskId).sort(), ["markdown", "pdf"]);
+    assert(!ambiguous.checkpoint);
+    assert.match(ambiguous.next, /ask/i);
+    assert(!JSON.stringify(ambiguous).includes("OTHERONLY"));
+    assert.equal((await call("wiki_context", { taskId: "markdown" })).checkpoint.next, request.next);
+    const lookup = await call("wiki_context", { query });
+    assert(lookup.passages.length && !lookup.tasks && !lookup.checkpoint);
+  });
+});
+
+const handoff = {
+  authorization: "user", taskId: "导入", title: "复测导入", author: "Agent A", id: "a1",
+  verified: "只验证了关键词", unverified: "PDF 未测", pendingDecision: "是否发布",
+  next: "复测导入\n\n## verified\n> 保留正文里的 Markdown",
+};
+
+test("M1.2: recording is opt-in, append-only and isolated from decisions", async t => {
+  const { env, project } = fixture(t);
+  const options = { ...env, WIKI_SOURCE: project };
+  const corrected = { ...handoff, id: "a2", previousId: "a1", verified: "更正后的记录" };
+  await connect(options, async (call, client) => {
+    await call("wiki_status");
+    const { tools } = await client.listTools();
+    const hints = name => tools.find(t => t.name === name).annotations;
+    assert(hints("wiki_minutes").readOnlyHint && hints("wiki_list_files").readOnlyHint);
+    assert(!hints("wiki_checkpoint").readOnlyHint);
+    for (const authorization of [undefined, "policy"]) {
+      const error = await call("wiki_checkpoint", { ...handoff, authorization }, true);
+      assert.equal(error.code, "NOT_AUTHORIZED");
+    }
+    assert.deepEqual((await call("wiki_context")).tasks, []);
+    assert(!existsSync(join(env.WIKI_HOME, ".checkpoints")));
+    assert(!existsSync(join(env.WIKI_HOME, "workspace-lock.sqlite3")));
+    const saved = await call("wiki_checkpoint", handoff);
+    assert(saved.saved);
+    const task = await call("wiki_context", { taskId: handoff.taskId });
+    assert.equal(task.checkpoint.origin, "session");
+    assert.equal(task.checkpoint.state, "unverified");
+    for (const k of ["verified", "unverified", "pendingDecision", "next"]) {
+      assert.equal(task.checkpoint[k], handoff[k]);
+    }
+    assert.equal((await call("wiki_checkpoint", { ...handoff, next: "修改原记录" }, true)).code, "CHECKPOINT_CONFLICT");
+    assert((await call("wiki_checkpoint", corrected)).saved);
+    assert.equal((await call("wiki_checkpoint", { ...corrected, id: "late" }, true)).code, "CHECKPOINT_CONFLICT");
+    assert.equal((await call("wiki_context", { taskId: handoff.taskId })).checkpoint.verified, corrected.verified);
+    assert.deepEqual((await call("wiki_context")).decisions, []);
+  });
+  const resumed = JSON.parse(execFileSync(process.execPath, [cli, "resume", "--task", handoff.taskId, "--json"], { env: options }));
+  assert.equal(resumed.checkpoint.id, corrected.id);
+  assert.equal(resumed.checkpoint.verified, corrected.verified);
+  await connect({ ...options, PWIKI_AUTO_CHECKPOINT: "1" }, async call => {
+    await call("wiki_status");
+    const taskId = handoff.taskId;
+    assert.equal((await call("wiki_checkpoint", handoff)).saved, false);
+    const first = await call("wiki_minutes", { taskId, limit: 1 });
+    assert.equal(first.total, 2);
+    assert.equal(first.records[0].previousId, "a1");
+    assert.equal((await call("wiki_minutes", { taskId, offset: first.nextOffset })).records[0].id, "a1");
+    await call("wiki_checkpoint", { taskId, id: "a3", previousId: "a2", author: "B", title: handoff.title,
+      authorization: "policy", status: "retracted" });
+    assert.deepEqual((await call("wiki_context")).tasks, []);
+    const current = (await call("wiki_context", { taskId })).checkpoint;
+    assert.equal(current.status, "retracted");
+    assert(!current.verified);
+    assert.equal((await call("wiki_minutes", { taskId })).total, 3);
+  });
+});
+
+test("M1.3: overview stays bounded, tasks can close and reopen, queries stay scoped", async t => {
+  const { env, project } = fixture(t);
+  await connect({ ...env, WIKI_SOURCE: project }, async call => {
+    await call("wiki_status");
+    for (const status of ["active", "completed", "cancelled", "blocked", "paused", "pending"]) {
+      await call("wiki_checkpoint", { ...handoff, taskId: status, status, title: status + "X".repeat(60) });
+    }
+    const before = await call("wiki_context", { budget: 100 });
+    assert.equal(before.tasks[0].taskId, "active");
+    assert.equal(before.nextTaskOffset, 1);
+    assert(before.truncated && before.used <= 100);
+    assert.equal((await call("wiki_context", { taskOffset: 1 })).tasks.length, 3);
+    assert.equal((await call("wiki_context", { includeClosed: true, limit: 10 })).tasks.length, 6);
+    for (let i = 2; i <= 16; i++) {
+      await call("wiki_checkpoint", { ...handoff, taskId: "active", id: "a" + i, previousId: "a" + (i - 1),
+        title: before.tasks[0].title, verified: "X".repeat(800) });
+    }
+    const after = await call("wiki_context", { budget: 100 });
+    assert.equal(after.used, before.used);
+    assert.equal(after.tasks.length, 1);
+    await call("wiki_checkpoint", { ...handoff, taskId: "completed", previousId: "a1", id: "reopen" });
+    assert((await call("wiki_context")).tasks.some(t => t.taskId === "completed" && t.status === "active"));
+    const short = await call("wiki_context", { taskId: "active", budget: 100 });
+    assert(short.truncated && short.used <= 100 && !short.checkpoint.verified);
+    const history = await call("wiki_minutes", { taskId: "active", budget: 900 });
+    assert(history.used <= 900 && history.nextOffset === 1);
+    assert.equal(history.total, 16);
+    assert.equal((await call("wiki_context", { taskId: "missing" }, true)).code, "TASK_NOT_FOUND");
+    await call("wiki_context", { query, taskId: "active" }, true);
+    assert(!(await call("wiki_context", { pathPrefix: "elsewhere" })).tasks);
+  });
+});
+
+test("M1.4: scoped pages, stale and missing references, no fallback to a same-named file", async t => {
+  const { env, project, dir, file } = fixture(t);
+  const path = "docs/guide.md";
+  const other = join(dir, "other");
+  mkdirSync(join(other, "docs"), { recursive: true });
+  writeFileSync(join(other, path), note);
+  writeFileSync(join(project, "docs", "second.md"), "# Second");
+  writeFileSync(join(project, "ignore.md"), "# Outside");
+  await connect({ ...env, WIKI_SOURCE: project }, async call => {
+    const { sourceId } = await call("wiki_status");
+    const second = await call("wiki_load", { path: other });
+    const page = await call("wiki_list_files", { pathPrefix: "docs", limit: 1 });
+    assert.equal(page.total, 2);
+    assert.deepEqual(page.files, [path]);
+    assert.deepEqual((await call("wiki_list_files", { pathPrefix: "docs", offset: page.nextOffset })).files, ["docs/second.md"]);
+    const { reference } = await call("wiki_read_entry", { path });
+    const request = { ...handoff, references: [reference] };
+    const bad = await call("wiki_checkpoint", { ...request, source: second.sourceId }, true);
+    assert.equal(bad.code, "INVALID_CHECKPOINT");
+    await call("wiki_checkpoint", { ...handoff, taskId: "nohash", references: [{ path, sourceId }] });
+    assert.equal((await call("wiki_context", { taskId: "nohash" })).checkpoint.state, "unverified");
+    await call("wiki_checkpoint", request);
+    assert.equal((await call("wiki_context", { source: second.sourceId, taskId: handoff.taskId }, true)).code, "TASK_NOT_FOUND");
+    const resume = async () => (await call("wiki_context", { taskId: handoff.taskId })).checkpoint;
+    assert.equal((await resume()).state, "unchanged");
+    writeFileSync(file, note + "Changed\n");
+    assert.equal((await resume()).state, "review");
+    assert(!(await resume()).verified);
+    assert.equal((await call("wiki_checkpoint", { ...request, id: "new", previousId: "a1" }, true)).code, "STALE_REFERENCE");
+    assert(!(await call("wiki_checkpoint", request)).saved);
+    await call("wiki_refresh", { source: sourceId });
+    assert.equal((await resume()).references[0].state, "review");
+    renameSync(file, file + ".moved");
+    assert.equal((await resume()).state, "unavailable");
+    assert(!(await resume()).next);
+  });
+});
+
+test("M1.4: two live stdio servers cannot both commit the same revision", async t => {
+  const { project, env } = fixture(t);
+  const options = { ...env, WIKI_SOURCE: project };
+  await connect(options, async (first, clientA) => {
+    const { sourceId: source } = await first("wiki_status");
+    await connect(options, async (second, clientB) => {
+      assert.equal((await second("wiki_status")).sourceId, source);
+      const path = "docs/guide.md";
+      const clients = [clientA, clientB];
+      for (let i = 0; i < 5; i++) {
+        const [a, b] = await Promise.all([first("wiki_read_entry", { path }), second("wiki_read_entry", { path })]);
+        assert.equal(a.revision, b.revision);
+        const edits = [a.content + "A" + i, b.content + "B" + i];
+        const responses = await Promise.all(clients.map((client, n) => client.callTool({
+          name: "wiki_modify_entry", arguments: { source, path, content: edits[n], previousRevision: a.revision },
+        })));
+        const winner = responses.findIndex(r => !r.isError);
+        assert.notEqual(winner, -1);
+        assert.equal(responses[1 - winner].structuredContent.code, "REVISION_CONFLICT");
+        const verified = await second("wiki_read_entry", { path });
+        assert.equal(verified.content, edits[winner]);
+        assert.equal(verified.revision, responses[winner].structuredContent.revision);
+        if (!i) {
+          for (const [name, changes] of [["wiki_rename_entry", { title: "stale" }], ["wiki_move_entry", { newPath: "new.md" }]]) {
+            assert.equal((await first(name, { path, source, previousRevision: a.revision, ...changes }, true)).code, "REVISION_CONFLICT");
+          }
+        }
+      }
+      const checkpoints = await Promise.all([first("wiki_checkpoint", handoff), second("wiki_checkpoint", handoff)]);
+      assert.equal(checkpoints.filter(c => c.saved).length, 1);
+      assert.equal((await first("wiki_minutes", { taskId: handoff.taskId })).total, 1);
+    });
+  });
+});
+
+test("M1.5: restore original Markdown, checkpoints and decisions into an empty home without indexes", async t => {
+  const { env, dir, project } = fixture(t);
+  // In the server subprocess forbid fetch & TCP, leave only local stdio.
+  const offline = join(dir, "offline.cjs");
+  writeFileSync(offline, `
+    function offline() { throw new Error("Network disabled for the local handoff test"); }
+    globalThis.fetch = require("node:net").Socket.prototype.connect = offline;
+  `);
+  const options = { ...env, WIKI_SOURCE: project, CUDA_VISIBLE_DEVICES: "-1", NODE_OPTIONS: '--require "' + offline + '"' };
+  const path = "docs/guide.md";
+  const before = await connect(options, async call => {
+    const status = await call("wiki_status");
+    const { reference } = await call("wiki_read_entry", { path });
+    const { citation } = (await call("wiki_context", { query })).passages[0];
+    await call("wiki_remember", { key: "policy", decision: "Verify the hash", citation });
+    await call("wiki_checkpoint", { ...handoff, references: [reference] });
+    return status.sourceId;
+  });
+  // Source IDs include the absolute source path. Restore original files at that path.
+  const archive = join(dir, "originals");
+  renameSync(project, archive);
+  cpSync(archive, project, { recursive: true });
+  const restored = join(dir, "empty home");
+  mkdirSync(restored);
+  for (const item of ["config.json", ".checkpoints", "areas"]) {
+    cpSync(join(env.WIKI_HOME, item), join(restored, item), { recursive: true });
+  }
+  assert(!existsSync(join(restored, "sources")));
+  await connect({ ...options, WIKI_HOME: restored }, async call => {
+    const status = await call("wiki_status");
+    assert.equal(status.sourceId, before);
+    assert.equal(status.state, "keyword");
+    assert.equal(status.onConnect.added, 1);
+    const overview = await call("wiki_context");
+    assert.deepEqual(overview.decisions, []);
+    assert.deepEqual(overview.suggestedFiles, []);
+    const { decisions } = await call("wiki_context", { projectOnly: true });
+    assert.equal(decisions[0].state, "unchanged");
+    assert.equal(decisions[0].decision, "Verify the hash");
+    const { checkpoint } = await call("wiki_context", { taskId: overview.tasks[0].taskId });
+    assert.equal(checkpoint.state, "unchanged");
+    assert.equal(checkpoint.authorization, "user");
+    assert.equal(checkpoint.next, handoff.next);
+    assert.equal((await call("wiki_context", { query, mode: "keyword" })).passages[0].citation.path, path);
+    assert((await call("wiki_checkpoint", { ...handoff, id: "a2", previousId: checkpoint.id, status: "completed" })).saved);
+    assert.deepEqual((await call("wiki_context")).tasks, []);
   });
 });
 

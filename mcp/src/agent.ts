@@ -1,6 +1,24 @@
 import { isAbsolute, resolve } from "node:path";
 import { statSync } from "node:fs";
-import type { WikiEngine, WikiStatus } from "@llangtop/pwiki-core";
+import type { ProjectContext, WikiEngine, WikiStatus } from "@llangtop/pwiki-core";
+
+export function contextNext(context: ProjectContext) {
+  const cp = context.checkpoint;
+  if (cp) {
+    if (cp.status === "retracted") return "This snapshot was withdrawn. Do not resume it.";
+    if (cp.state === "review" || cp.state === "unavailable") return "Old progress withheld. Recheck the original files before continuing.";
+    if (context.truncated) return "Some fields omitted. Increase budget before continuing.";
+    return "Check task status and references. Session-only claims are not file-verified. Use wiki_minutes for history.";
+  }
+  if (context.tasks?.length) {
+    return "Check nextTaskOffset for more candidates. Match by intent, ask if ambiguous, then call wiki_context with taskId. Use projectOnly=true for decisions.";
+  }
+  if (context.refresh.length) return "Refresh this source with wiki_refresh before relying on the affected files.";
+  if (!context.files) return "Check the selected directory or pathPrefix and refresh after adding Markdown.";
+  if (context.mode === "overview") return "Use wiki_context with a question, or wiki_read_entry on a suggested file.";
+  return context.passages.length ? "Cite the relevant passages. Use wiki_read_entry for the full source."
+    : "No verified passage found. Try fewer terms or call wiki_status with checkChanges=true.";
+}
 
 export function response(value: Record<string, unknown>, display = JSON.stringify(value)) {
   return { content: [{ type: "text" as const, text: display }], structuredContent: value };

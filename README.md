@@ -4,9 +4,15 @@
 
 Pwiki 让你从项目文档里找出原文，带着文件、行号和内容哈希保存一项决策。换一个 Agent，或几个月后重启项目，都能重新查看依据。如果引用的文档发生变化，Pwiki 会把这项决策标记为待复核，暂时隐藏原结论。
 
-[快速安装](#快速安装) · [接入 Agent](#接入-agent) · [命令行](cli/README.md) · [MCP 工具](mcp/README.md) · [引擎与架构](docs/engine.md) · [测试与性能](experiments/resume/README.md)
+[快速安装](#快速安装) · [接入 Agent](#接入-agent) · [标准 Skill](#标准知识使用-skill) · [命令行](cli/README.md) · [MCP 工具](mcp/README.md) · [引擎与架构](docs/engine.md) · [测试与性能](experiments/resume/README.md) · [迭代里程碑](docs/milestones.md)
 
 > Pwiki is a local-first Markdown knowledge engine for people and AI agents. Search your own files, cite the relevant lines, and carry reviewed decisions across sessions.
+
+## 本地任务交接（源码版）
+
+在一个会话中说“把 Markdown 导入的验证结果和下一步留给下个 Agent”。新会话说“继续复测导入”。若同时有 PDF 导入任务，Agent 会先请你选择。纪要按项目和任务追加，长期决策单独确认。
+
+此功能尚未包含在 npm 1.4.0。已安装依赖的仓库可执行 `npx tsc -b cli mcp`，再用 `node cli/dist/index.js connect "/absolute/path/to/notes"` 生成本地配置。详见 [MCP 任务交接与版本检查](mcp/README.md#任务交接)。
 
 ## 1.4.0 更新
 
@@ -60,13 +66,13 @@ pwiki connect .
 | 任务 | 调用 | 结果 |
 | --- | --- | --- |
 | 首次连接 | `wiki_status` | 查看可用来源、索引状态、向量覆盖率和下一步 |
-| 恢复项目 | `wiki_context`，省略 query | 查看已保存的决策、待复核项和推荐入口 |
+| 恢复项目 | `wiki_context`，省略 query | 源码版优先列出任务，传 `taskId` 可接手，传 `projectOnly: true` 可直接查看决策和推荐入口 |
 | 查证一个问题 | `wiki_context`，传入 query | 获得带有 sourceId、path、行号和 contentHash 的段落 |
 | 扩大查找范围 | `wiki_search`，再用 `wiki_read_entry` 或 `wiki_read_chunk` | 查看更多候选和原文 |
 | 保存决策 | `wiki_remember`，传入 key、decision 和原样复制的 citation | 保存经用户确认的结论、理由和引用 |
 | 检查外部编辑 | `wiki_status`，传入 `checkChanges: true` | 只读列出变动，再按需执行 `wiki_refresh` |
 
-例如，Agent 可以先调用 `wiki_context`，将下列对象作为参数。单个知识源或已配置默认目录时可以省略 source。
+确认来源后，Agent 可以将下列对象传给 `wiki_context`。单个知识源或已配置默认目录时可以省略 source。
 
 ```json
 {
@@ -89,6 +95,28 @@ pwiki connect .
 每条决策关联一份文档。核对的是整份文件，即使只改动无关段落也可能触发复核。其他资料发生变化时，仍需自行判断原结论是否适用。刷新索引不会自动通过复核。确认替换已有记录时，传入最新引用和旧记录的 `revision` 作为 `previousRevision`。
 
 更多示例见 [MCP 使用指南](mcp/README.md) 和 [CLI 命令参考](cli/README.md)。
+
+### 标准知识使用 Skill
+
+[pwiki](skills/pwiki/SKILL.md) 给日常使用知识库的 Agent 提供一套默认做法。用户可以直接说要解决的问题，无需指定工具或检索模式。
+
+| 可以这样说 | Agent 应该怎么做 |
+| --- | --- |
+| “离线演示能直接搜吗？给我原文。” | 直接查证，区分关键词和混合检索的前提，给出文件和行号。 |
+| “接着做上次的演示。先看看哪些约定还有效。” | 只取跟演示有关的决定，核对有变化的依据，再继续工作。 |
+| “把已测和还没测的部分交给下一位 Agent。” | 支持纪要的服务按任务保存并回读。若当前版本缺少工具，只提供草稿。 |
+| “之前说必须下载模型，离线场景也适用吗？” | 查找适用条件和例外，说明哪些有依据、哪些仍待核实。 |
+| “把刚确认的离线演示方案存进 Pwiki。” | 用已核实的原文保存一项决策，回读确认。普通问答不会顺带保存。 |
+
+接入 MCP 后，将 [skills/pwiki](skills/pwiki) 整个目录放入客户端的技能目录，保留 `references/`。以 Codex 为例，首次安装时从仓库根目录执行以下命令。已有同名目录时请先核对本地版本。
+
+```sh
+skills_dir="${CODEX_HOME:-$HOME/.codex}/skills"
+mkdir -p "$skills_dir"
+test -e "$skills_dir/pwiki" || cp -R skills/pwiki "$skills_dir/"
+```
+
+重新加载技能或开启新会话，试试 `$pwiki 这个项目有哪些决定需要复核？`。Skill 独立于 npm 包，不会修改客户端连接。只支持命令行的 Agent 也可使用[同一知识库的 CLI](skills/pwiki/references/cli.md)。
 
 ## 更新与数据目录
 
@@ -116,7 +144,7 @@ pwiki refresh . --full
 | --- | --- | --- |
 | [Core](core/README.md) | [@llangtop/pwiki-core](https://www.npmjs.com/package/@llangtop/pwiki-core) | Node.js 引擎、检索、文档维护和项目决策 |
 | [CLI](cli/README.md) | [@llangtop/pwiki-cli](https://www.npmjs.com/package/@llangtop/pwiki-cli) | 命令行检索、恢复项目、生成连接配置 |
-| [MCP](mcp/README.md) | [@llangtop/pwiki-mcp](https://www.npmjs.com/package/@llangtop/pwiki-mcp) | 面向 Agent 的 28 个工具、操作指南和提示模板 |
+| [MCP](mcp/README.md) | [@llangtop/pwiki-mcp](https://www.npmjs.com/package/@llangtop/pwiki-mcp) | 面向 Agent 的检索与维护工具、操作指南和提示模板 |
 | [HTTP API](api/README.md) | [@llangtop/pwiki-api](https://www.npmjs.com/package/@llangtop/pwiki-api) | 为应用程序提供文档、索引、检索与管理接口 |
 | [Web](webpage/README.md) | [@llangtop/pwiki-webpage](https://www.npmjs.com/package/@llangtop/pwiki-webpage) | 在浏览器中搜索、阅读、编辑 Markdown 和管理知识源 |
 

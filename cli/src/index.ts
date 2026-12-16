@@ -94,6 +94,10 @@ program
   .alias("resume")
   .description("Resume one project or retrieve current passages with citations")
   .option("--source <source>", "Source ID, unique name or path")
+  .option("--task <id>", "Resume a task from the project overview")
+  .option("--task-offset <n>", "Continue a task list at nextTaskOffset")
+  .option("--include-closed", "Also list completed, cancelled and retracted tasks")
+  .option("--project-only", "Skip tasks and show project decisions and entry points")
   .option("--path-prefix <path>", "Only this directory or file within the source")
   .option("--budget <n>", "Maximum excerpt and decision characters", "3000")
   .option("--limit <n>", "Maximum passages and decisions", "5")
@@ -105,6 +109,8 @@ program
       const wiki = engine();
       if (opts.semantic && query && !wiki.semanticEnabled) throw new Error("Semantic search is off. Use -k or run pwiki setup and pwiki refresh.");
       const result = await wiki.context({
+        taskId: opts.task, taskOffset: opts.taskOffset === undefined ? undefined : Number(opts.taskOffset),
+        includeClosed: opts.includeClosed, projectOnly: opts.projectOnly,
         source: opts.source ?? process.env.WIKI_SOURCE, pathPrefix: opts.pathPrefix,
         budget: Number(opts.budget), limit: Number(opts.limit), query,
         mode: opts.keyword ? "keyword" : opts.semantic ? "semantic" : "hybrid",
@@ -112,6 +118,22 @@ program
       if (opts.json) return console.log(JSON.stringify(result, null, 2));
       const mode = result.mode === "hybrid" && !wiki.semanticEnabled ? "keyword only" : result.mode;
       console.log(`${result.name}  ·  ${result.files} files  ·  ${mode}\nSource  ${result.sourceId}`);
+      for (const task of result.tasks ?? []) {
+        console.log(`  ${task.taskId}  ·  ${task.title}  [${task.status}]`);
+      }
+      if (result.tasks?.length) console.log("Select a task with --task <id> or show decisions with --project-only.");
+      if (result.nextTaskOffset !== undefined) console.log("More tasks: --task-offset " + result.nextTaskOffset);
+      const cp = result.checkpoint;
+      if (cp) {
+        console.log(`\n${cp.title}  ·  ${cp.status}  ·  ${cp.state}  ·  ${cp.author}  ·  ${cp.createdAt}`);
+        for (const ref of cp.references) console.log(`  ${ref.path}  [${ref.state}]`);
+        if (cp.state === "review" || cp.state === "unavailable") console.log("Progress withheld. Review the original files.");
+        if (cp.state === "unverified") console.log("No verified file version. Check session claims before use.");
+        if (cp.verified) console.log("Reported results: " + cp.verified);
+        if (cp.unverified) console.log("To verify: " + cp.unverified);
+        if (cp.pendingDecision) console.log("Awaiting decision: " + cp.pendingDecision);
+        if (cp.next) console.log("Next: " + cp.next);
+      }
       for (const d of result.decisions) {
         const label = d.state === "unchanged" ? "Source unchanged" : d.state === "review" ? "Review required" : "Source unavailable";
         console.log(`\n${label}  ·  ${d.key}  ·  ${d.citation.path}#L${d.citation.startLine}-L${d.citation.endLine}`);

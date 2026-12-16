@@ -1,10 +1,8 @@
-import { readFileSync, realpathSync } from "node:fs";
-import { relative } from "node:path";
-import { markdownHash } from "./parser.js";
+import { checkpointHistory, taskPage, type CheckpointView, type TaskSummary } from "./checkpoints.js";
 import { listKnowledgeAreas, readKnowledgeArea, writeKnowledgeArea } from "./knowledge-area.js";
 import {
   listSourceRefs, normalizeMarkdownRelPath, normalizeRelPath, pathMatchesPrefix,
-  readSourceIndex, resolveSourceRef, resolveWithinSource,
+  readSourceIndex, currentDocument, projectSource,
 } from "./source-shard.js";
 import type { FileEntry, SearchHit, SearchMode, SearchScope, SourceRef } from "./types.js";
 
@@ -17,9 +15,13 @@ export interface Citation {
 }
 
 export interface ContextOptions extends SearchScope {
+  taskId?: string;
+  taskOffset?: number;
+  includeClosed?: boolean;
+  projectOnly?: boolean;
   query?: string;
   mode?: SearchMode;
-  /** Maximum combined length of excerpts and decisions in UTF-16 code units. */
+  /** Maximum combined length of returned prose in UTF-16 code units. */
   budget?: number;
   limit?: number;
 }
@@ -32,10 +34,13 @@ export interface RememberInput {
 }
 
 export interface ProjectContext {
+  tasks?: TaskSummary[];
+  nextTaskOffset?: number;
+  checkpoint?: CheckpointView;
   sourceId: string;
   name: string;
   files: number;
-  mode: SearchMode | "overview";
+  mode: SearchMode | "overview" | "task";
   semanticMatches: boolean;
   passages: {
     citation: Citation;
@@ -56,30 +61,6 @@ export interface ProjectContext {
   used: number;
   budget: number;
   truncated: boolean;
-}
-
-/** Project operations never silently aggregate or choose between sources. */
-export function projectSource(selector?: string): SourceRef {
-  const sources = listSourceRefs();
-  if (!sources.length) throw new Error("Load a Markdown directory first.");
-  if (selector === undefined && sources.length === 1) return sources[0];
-  const source = selector?.trim() && resolveSourceRef(selector.trim());
-  if (!source) throw new Error("Choose one loaded source by its exact source ID.");
-  return source;
-}
-
-// Validate the physical file again. The index and process cache may predate an external edit.
-export function currentDocument(source: SourceRef, entry?: FileEntry) {
-  if (!entry || entry.sourceDir !== source.path) return null;
-  try {
-    const root = realpathSync(source.path);
-    const file = realpathSync(resolveWithinSource(root, entry.relPath));
-    if (relative(root, file).replace(/\\/g, "/") !== entry.relPath) return null;
-    const text = readFileSync(file, "utf8");
-    return { text, hash: markdownHash(text), lines: text.split(/\r?\n/) };
-  } catch {
-    return null;
-  }
 }
 
 function validRange(start: number, end: number, length: number): boolean {
@@ -148,6 +129,19 @@ export function assembleContext(source: SourceRef, options: ContextOptions, hits
     semanticMatches: hits.some(hit => hit.semanticScore !== undefined),
     passages: [], decisions: [], suggestedFiles: [], refresh: [], used: 0, budget, truncated: false,
   };
+  if (options.taskId !== undefined) {
+    const page = checkpointHistory(source, options.taskId, 0, 1, budget);
+    return { ...result, mode: "task", checkpoint: page.records[0], used: page.used, truncated: page.truncated };
+  }
+  if (!options.query && !pathPrefix && !options.projectOnly) {
+    const page = taskPage(source, options.taskOffset ?? 0, limit, budget, options.includeClosed);
+    result.tasks = page.tasks;
+    result.nextTaskOffset = page.nextTaskOffset;
+    result.used = page.used;
+    result.truncated = page.nextTaskOffset !== undefined;
+    // An ambiguous handoff must not preload unrelated file or decision bodies.
+    if (page.tasks.length || options.taskOffset !== undefined) return result;
+  }
   const snapshots = new Map<string, ReturnType<typeof currentDocument>>();
   function read(path: string) {
     if (!snapshots.has(path)) {

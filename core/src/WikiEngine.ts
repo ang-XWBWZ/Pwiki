@@ -44,6 +44,8 @@ import { CoalescingBackgroundQueue } from "./lib/background-queue.js";
 import type { BackgroundQueueStatus } from "./lib/background-queue.js";
 import { markdownHash, parseFileEntry } from "./lib/parser.js";
 import {
+  currentDocument,
+  projectSource,
   listSourceRefs,
   normalizeRelPath,
   pathMatchesPrefix,
@@ -70,7 +72,8 @@ import {
   writeKnowledgeArea,
 } from "./lib/knowledge-area.js";
 import type { KnowledgeAreaFile, KnowledgeAreaSummary } from "./lib/knowledge-area.js";
-import { assembleContext, currentDocument, projectSource, rememberDecision } from "./lib/project-context.js";
+import { assembleContext, rememberDecision } from "./lib/project-context.js";
+import { appendCheckpoint, checkpointHistory, type CheckpointInput } from "./lib/checkpoints.js";
 import type { ContextOptions, RememberInput } from "./lib/project-context.js";
 import type {
   SearchMode,
@@ -248,12 +251,27 @@ export class WikiEngine {
     const source = projectSource(options.source);
     const query = options.query?.trim();
     if (options.query !== undefined && !query) throw new Error("Enter a query or omit it to resume this project.");
+    const taskList = options.taskOffset !== undefined || options.includeClosed;
+    if ((query || options.pathPrefix || options.projectOnly) && (options.taskId !== undefined || taskList)) {
+      throw new Error("Task selection cannot be combined with query, pathPrefix or projectOnly.");
+    }
+    if (options.taskId !== undefined && taskList) {
+      throw new Error("Pass a taskId or list task candidates separately.");
+    }
     const hits = query ? await this.search(query, options.mode ?? "hybrid", { source: source.id, pathPrefix: options.pathPrefix }) : [];
     return assembleContext(source, { ...options, query }, hits);
   }
 
   remember(input: RememberInput) {
     return rememberDecision(input);
+  }
+
+  checkpoint(input: CheckpointInput, source?: string) {
+    return appendCheckpoint(source, input);
+  }
+
+  minutes(taskId: string, source?: string, offset = 0, limit = 5, budget = 3000) {
+    return checkpointHistory(projectSource(source), taskId, offset, limit, budget);
   }
 
   async search(

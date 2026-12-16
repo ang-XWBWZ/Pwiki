@@ -23,6 +23,12 @@ pwiki resume --source .
 
 加载后关键词立即可用。要启用语义和混合检索，执行 `pwiki setup` 后再执行 `pwiki refresh <ID>`。外部修改文件后也要刷新。默认搜索模式为 hybrid，语义关闭时仍可获得关键词结果。
 
+### 接手已有任务（源码版）
+
+先用 `pwiki resume --source <ID> --json` 查看任务摘要。按意图选定后传 `--task <taskId>`，不要按时间猜测。用 `--task-offset <nextTaskOffset>` 翻页，`--include-closed` 查已结束任务。只查决策用 `--project-only`。纪要写入由 MCP 的 `wiki_checkpoint` 完成。
+
+从仓库根目录运行时，将 `pwiki` 换成 `node cli/dist/index.js`。npm 1.4.0 尚无这些参数。
+
 ### 保存一次经过核实的决策
 
 先检查 `pwiki context "问题" --source <ID> --json` 返回的 `passages`。确认原文后从同一个 citation 复制 sourceId、path、行号和 contentHash。

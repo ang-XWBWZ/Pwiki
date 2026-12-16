@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { markdownHash } from "./parser.js";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { sourceIndexFile, sourcesDir } from "../config.js";
 import { getSources } from "./store-config.js";
@@ -51,6 +52,30 @@ export function resolveSourceRef(selector: string): SourceRef | null {
 
   const byName = refs.filter((ref) => ref.name === selector);
   return byName.length === 1 ? byName[0] : null;
+}
+
+/** Project operations never silently aggregate or choose between sources. */
+export function projectSource(selector?: string): SourceRef {
+  const sources = listSourceRefs();
+  if (!sources.length) throw new Error("Load a Markdown directory first.");
+  if (selector === undefined && sources.length === 1) return sources[0];
+  const source = selector?.trim() && resolveSourceRef(selector.trim());
+  if (!source) throw new Error("Choose one loaded source by its exact source ID.");
+  return source;
+}
+
+// Validate the physical file again. The index and process cache may predate an external edit.
+export function currentDocument(source: SourceRef, entry?: FileEntry) {
+  if (!entry || entry.sourceDir !== source.path) return null;
+  try {
+    const root = realpathSync(source.path);
+    const file = realpathSync(resolveWithinSource(root, entry.relPath));
+    if (relative(root, file).replace(/\\/g, "/") !== entry.relPath) return null;
+    const text = readFileSync(file, "utf8");
+    return { text, hash: markdownHash(text), lines: text.split(/\r?\n/) };
+  } catch {
+    return null;
+  }
 }
 
 export function normalizeRelPath(path: string): string {
