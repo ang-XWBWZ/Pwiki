@@ -19,6 +19,7 @@ const configSchema = z.object({
   bindHost: z.string().default("127.0.0.1"),
   bindPort: z.number().int().min(0).max(65535).default(8443),
   allowNonLoopback: z.boolean().default(false),
+  refreshIntervalSeconds: z.number().int().min(0).max(3600).default(30),
   tls: z.object({ certFile: absolutePath, keyFile: absolutePath }).strict(),
   oauth: z.object({
     issuer: z.string().url(), introspectionUrl: z.string().url(),
@@ -109,7 +110,7 @@ export async function startRemoteServer(input) {
   const [key, cert] = await Promise.all([readFile(config.tls.keyFile), readFile(config.tls.certFile)]);
   const projects = new Map();
   const backend = fileURLToPath(new URL("../dist/index.js", import.meta.url));
-  let boundUrl, web, inFlight = 0;
+  let boundUrl, web, refreshTimer, refreshInFlight, inFlight = 0;
   const metadataPath = "/.well-known/oauth-protected-resource" + resource.pathname;
   const metadataUrl = new URL(metadataPath, resource).href;
   const discovery = {
@@ -190,12 +191,22 @@ export async function startRemoteServer(input) {
     });
     boundUrl = new URL(resource.href);
     if (config.bindPort === 0) boundUrl.port = String(web.address().port);
+    if (config.refreshIntervalSeconds > 0) {
+      refreshTimer = setInterval(() => {
+        if (refreshInFlight) return;
+        refreshInFlight = Promise.allSettled([...projects.values()].map(project => project.refresh()))
+          .finally(() => { refreshInFlight = undefined; });
+      }, config.refreshIntervalSeconds * 1000);
+      refreshTimer.unref();
+    }
     return {
       url: boundUrl,
       async close() {
+        clearInterval(refreshTimer);
         try {
           await new Promise((done, fail) => web.close(error => error ? fail(error) : done()));
         } finally {
+          await refreshInFlight;
           await Promise.allSettled([...projects.values()].map(project => project.close()));
         }
       },

@@ -181,7 +181,7 @@ if (!tlsDir) {
       tokens.set("expired", { ...active("alice", scopes.write), exp: exp - 600 });
       tokens.set("write-only", active("alice", "pwiki:write"));
       const config = {
-        resourceUrl, bindHost: "127.0.0.1", bindPort: 0,
+        resourceUrl, bindHost: "127.0.0.1", bindPort: 0, refreshIntervalSeconds: 1,
         tls: { certFile, keyFile },
         oauth: { issuer, introspectionUrl: issuer + "/introspect", clientId: "fixture-introspector", clientSecretFile },
         accessFile, projects,
@@ -234,6 +234,16 @@ if (!tlsDir) {
       ));
       assert.equal((await invoke(other, "wiki_context", { query: "amberorchid" })).passages.length, 0);
       assert(!(await desktop.listTools()).tools.some(tool => tool.name === "wiki_load"));
+      assert(!(await desktop.listTools()).tools.some(tool => tool.name === "wiki_refresh"));
+      await writeFile(join(projectA.sourcePath, "new-import.md"), "# New import\nOpalwinter is ready to index.");
+      const deadline = Date.now() + 5_000;
+      while (Date.now() < deadline) {
+        const result = await invoke(desktop, "wiki_context", { query: "opalwinter" });
+        if (result.passages.length) break;
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      assert((await invoke(desktop, "wiki_context", { query: "opalwinter" })).passages.length);
+      assert.equal((await invoke(other, "wiki_context", { query: "opalwinter" })).passages.length, 0);
       await expectDenied(send(desktop, "wiki_read_entry", { path: sourceFile, source: right.reference.sourceId }));
       const write = { ...progress, references: [left.reference] };
       assert((await invoke(desktop, "wiki_checkpoint", write)).saved);

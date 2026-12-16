@@ -243,7 +243,7 @@ export class WikiEngine {
     return { ...report, index, generatedChunks };
   }
 
-  async load(options: { full?: boolean } = {}): Promise<{ files: number; sources: number }> {
+  async load(options: { full?: boolean; keywordOnly?: boolean } = {}): Promise<{ files: number; sources: number }> {
     const sources = cfg.getSources();
     let total = 0;
     for (const src of sources) total += await this.loadSource(src, options);

@@ -491,16 +491,17 @@ tool(
   {
     source: z.string().trim().min(1).optional().describe("Source ID, unique source name, or path. Defaults to WIKI_SOURCE, otherwise all."),
     full: z.boolean().optional().describe("Rebuild the entire keyword index, e.g. after changing the tokenizer. Default false."),
+    keywordOnly: z.boolean().optional().describe("Refresh local keyword data without generating embedding vectors."),
   },
-  async ({ source, full }) => {
+  async ({ source, full, keywordOnly }) => {
     source ??= configuredPath;
     if (source) {
       const resolved = resolveLoadedSource(source);
       if (!resolved) return sourceFailure(source);
-      const changes = await engine.refreshSource(resolved.id, { full });
+      const changes = await engine.refreshSource(resolved.id, { full, keywordOnly });
       return response({ ...readiness(engine.status(resolved.id), resolved.id), changes });
     }
-    await engine.load({ full });
+    await engine.load({ full, keywordOnly });
     return response(readiness(engine.status(), configuredPath));
   },
 );

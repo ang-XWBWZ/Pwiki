@@ -29,6 +29,7 @@ HTTPS 集成测试生成临时 CA，由测试客户端显式信任，不关闭�
   "bindHost": "127.0.0.1",
   "bindPort": 8443,
   "allowNonLoopback": false,
+  "refreshIntervalSeconds": 30,
   "tls": { "certFile": "/srv/pwiki/tls/fullchain.pem", "keyFile": "/srv/pwiki/tls/key.pem" },
   "oauth": {
     "issuer": "https://id.private.example/issuer",
@@ -72,3 +73,6 @@ node mcp/remote/server.mjs /srv/pwiki/private/server.json
 - 记下部署地址、两端客户端及协商版本、网络条件、令牌撤销后的观察结果、恢复前后快照 ID。禁止写入令牌或私有文档内容到报告。
 
 协议参考：[MCP 授权](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) · [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) · [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662.html) · [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728.html)。
+
+
+服务默认每 30 秒由本地后台刷新关键词索引，无需重启即可检索授权目录的新稿件；设为 0 可关闭。不会生成向量或开放远程刷新工具。

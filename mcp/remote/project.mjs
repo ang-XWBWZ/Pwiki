@@ -36,8 +36,18 @@ export async function openProject({ dataDir, sourcePath, backend }) {
         !["keyword", "empty_source", "hybrid", "partial"].includes(status.state)) {
       throw new Error("Project must have exactly one ready, configured source.");
     }
+    let refreshState = { state: "ready", checkedAt: new Date().toISOString() };
     return {
       sourceId: binding.id,
+      get refreshState() { return refreshState; },
+      async refresh() {
+        try {
+          const result = await request("wiki_refresh", { source: binding.id, keywordOnly: true });
+          refreshState = { state: result.isError ? "unavailable" : "ready", checkedAt: new Date().toISOString() };
+        } catch {
+          refreshState = { state: "unavailable", checkedAt: new Date().toISOString() };
+        }
+      },
       async run(name, args) {
         const response = await request(name, { ...args, source: binding.id });
         if (response.isError) {
@@ -71,7 +81,7 @@ export function toolsFor(project, identity) {
     server.registerTool(name, { description, inputSchema: z.object(shape).strict(), annotations: { readOnlyHint } },
       args => Promise.resolve().then(() => run(args)).catch(() => fail("PROJECT_OPERATION_FAILED")));
   register("wiki_status", "Check this assigned project; then call wiki_context.", {}, () =>
-    ok({ projectId: identity.projectId, sourceId: project.sourceId, canWrite: identity.canWrite === true }));
+    ok({ projectId: identity.projectId, sourceId: project.sourceId, canWrite: identity.canWrite === true, indexRefresh: project.refreshState }));
   register("wiki_context", "After wiki_status, search keywords or find tasks. Use taskId to resume one task.",
     { query: text(200).optional(), taskId: id.optional(), taskOffset: offset, includeClosed: z.boolean().optional(),
       pathPrefix: relative.optional(), limit: count(10), budget },
