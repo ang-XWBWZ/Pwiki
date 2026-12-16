@@ -1,0 +1,285 @@
+{
+  "fixture": "Pwiki S1 synthetic, not representative of production",
+  "runtime": "Linux-7.3.8-zen1-1-zen-x86_64-with-glibc2.44",
+  "tesseract": {
+    "version": "tesseract 5.5.5",
+    "lang": "eng",
+    "models": {
+      "eng": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2"
+    }
+  },
+  "pages": [
+    {
+      "page": 1,
+      "kind": "text-layer",
+      "layer": "native",
+      "native": {
+        "elapsed_ms": 15.75,
+        "peak_rss_kib": 37724,
+        "characters_expected": 76,
+        "character_edits": 0,
+        "cer": 0.0,
+        "words_expected": 11,
+        "word_edits": 0,
+        "word_error_rate": 0.0,
+        "blank": false,
+        "requires_structure_review": false,
+        "structure": null,
+        "prose_gate_pass": true
+      },
+      "raster": {
+        "elapsed_ms": 332.31,
+        "peak_rss_kib": 41864
+      },
+      "tesseract": {
+        "characters_expected": 76,
+        "character_edits": 0,
+        "cer": 0.0,
+        "words_expected": 11,
+        "word_edits": 0,
+        "word_error_rate": 0.0,
+        "blank": false,
+        "requires_structure_review": false,
+        "structure": null,
+        "prose_gate_pass": true,
+        "elapsed_ms": 212.68,
+        "peak_rss_kib": 112700,
+        "cache_hit": false,
+        "warm_cache_hit": true,
+        "warm_cache_elapsed_ms": 0.11,
+        "reference": {
+          "page": 1,
+          "box_words": 11,
+          "dimensions_px": [
+            2473,
+            3200
+          ]
+        }
+      }
+    },
+    {
+      "page": 2,
+      "kind": "scan",
+      "layer": "scan",
+      "native": {
+        "elapsed_ms": 15.63,
+        "peak_rss_kib": 37724,
+        "characters_expected": 86,
+        "character_edits": 86,
+        "cer": 1.0,
+        "words_expected": 12,
+        "word_edits": 12,
+        "word_error_rate": 1.0,
+        "blank": true,
+        "requires_structure_review": false,
+        "structure": null,
+        "prose_gate_pass": false
+      },
+      "raster": {
+        "elapsed_ms": 256.61,
+        "peak_rss_kib": 39648
+      },
+      "tesseract": {
+        "characters_expected": 86,
+        "character_edits": 0,
+        "cer": 0.0,
+        "words_expected": 12,
+        "word_edits": 0,
+        "word_error_rate": 0.0,
+        "blank": false,
+        "requires_structure_review": false,
+        "structure": null,
+        "prose_gate_pass": true,
+        "elapsed_ms": 227.03,
+        "peak_rss_kib": 113008,
+        "cache_hit": false,
+        "warm_cache_hit": true,
+        "warm_cache_elapsed_ms": 0.07,
+        "reference": {
+          "page": 2,
+          "box_words": 12,
+          "dimensions_px": [
+            2473,
+            3200
+          ]
+        }
+      }
+    },
+    {
+      "page": 3,
+      "kind": "table",
+      "layer": "scan",
+      "native": {
+        "elapsed_ms": 15.63,
+        "peak_rss_kib": 37724,
+        "characters_expected": 61,
+        "character_edits": 61,
+        "cer": 1.0,
+        "words_expected": 11,
+        "word_edits": 11,
+        "word_error_rate": 1.0,
+        "blank": true,
+        "requires_structure_review": true,
+        "structure": {
+          "tokens_expected": 4,
+          "tokens_found": 0,
+          "layout_or_equivalence_verified": false
+        },
+        "prose_gate_pass": null
+      },
+      "raster": {
+        "elapsed_ms": 241.75,
+        "peak_rss_kib": 39748
+      },
+      "tesseract": {
+        "characters_expected": 61,
+        "character_edits": 0,
+        "cer": 0.0,
+        "words_expected": 11,
+        "word_edits": 0,
+        "word_error_rate": 0.0,
+        "blank": false,
+        "requires_structure_review": true,
+        "structure": {
+          "tokens_expected": 4,
+          "tokens_found": 4,
+          "layout_or_equivalence_verified": false
+        },
+        "prose_gate_pass": null,
+        "elapsed_ms": 212.48,
+        "peak_rss_kib": 110792,
+        "cache_hit": false,
+        "warm_cache_hit": true,
+        "warm_cache_elapsed_ms": 0.06,
+        "reference": {
+          "page": 3,
+          "box_words": 11,
+          "dimensions_px": [
+            2473,
+            3200
+          ]
+        }
+      }
+    },
+    {
+      "page": 4,
+      "kind": "formula",
+      "layer": "scan",
+      "native": {
+        "elapsed_ms": 15.58,
+        "peak_rss_kib": 37724,
+        "characters_expected": 66,
+        "character_edits": 66,
+        "cer": 1.0,
+        "words_expected": 14,
+        "word_edits": 14,
+        "word_error_rate": 1.0,
+        "blank": true,
+        "requires_structure_review": true,
+        "structure": {
+          "tokens_expected": 1,
+          "tokens_found": 0,
+          "layout_or_equivalence_verified": false
+        },
+        "prose_gate_pass": null
+      },
+      "raster": {
+        "elapsed_ms": 241.63,
+        "peak_rss_kib": 39620
+      },
+      "tesseract": {
+        "characters_expected": 66,
+        "character_edits": 3,
+        "cer": 0.0455,
+        "words_expected": 14,
+        "word_edits": 4,
+        "word_error_rate": 0.2857,
+        "blank": false,
+        "requires_structure_review": true,
+        "structure": {
+          "tokens_expected": 1,
+          "tokens_found": 0,
+          "layout_or_equivalence_verified": false
+        },
+        "prose_gate_pass": null,
+        "elapsed_ms": 212.61,
+        "peak_rss_kib": 112064,
+        "cache_hit": false,
+        "warm_cache_hit": true,
+        "warm_cache_elapsed_ms": 0.06,
+        "reference": {
+          "page": 4,
+          "box_words": 13,
+          "dimensions_px": [
+            2473,
+            3200
+          ]
+        }
+      }
+    },
+    {
+      "page": 5,
+      "kind": "mixed",
+      "layer": "mixed",
+      "native": {
+        "elapsed_ms": 15.62,
+        "peak_rss_kib": 37724,
+        "characters_expected": 82,
+        "character_edits": 65,
+        "cer": 0.7927,
+        "words_expected": 12,
+        "word_edits": 9,
+        "word_error_rate": 0.75,
+        "blank": false,
+        "requires_structure_review": false,
+        "structure": null,
+        "prose_gate_pass": false
+      },
+      "raster": {
+        "elapsed_ms": 256.59,
+        "peak_rss_kib": 41808
+      },
+      "tesseract": {
+        "characters_expected": 82,
+        "character_edits": 0,
+        "cer": 0.0,
+        "words_expected": 12,
+        "word_edits": 0,
+        "word_error_rate": 0.0,
+        "blank": false,
+        "requires_structure_review": false,
+        "structure": null,
+        "prose_gate_pass": true,
+        "elapsed_ms": 227.62,
+        "peak_rss_kib": 112952,
+        "cache_hit": false,
+        "warm_cache_hit": true,
+        "warm_cache_elapsed_ms": 0.04,
+        "reference": {
+          "page": 5,
+          "box_words": 12,
+          "dimensions_px": [
+            2473,
+            3200
+          ]
+        }
+      }
+    }
+  ],
+  "paddle_executed": false,
+  "warm_cache_hit_rate": 1.0,
+  "simulated_deep_stage": {
+    "manual_fixture_selection_pages": 4,
+    "price_per_page_cny_example": 0.05,
+    "hypothetical_total_cny": 0.2,
+    "network_requests": 0,
+    "actual_cloud_charge": 0
+  },
+  "unverified": [
+    "Paddle CPU/GPU performance",
+    "real documents and Chinese or handwriting",
+    "semantic table/formula fidelity",
+    "human correction time",
+    "host power and GPU memory"
+  ]
+}
