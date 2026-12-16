@@ -1,0 +1,42 @@
+# M5：离线独立计算节点
+
+这是本地、同一信任域的第一版任务队列。资料先进入私有、有哈希的原件存储，再登记 SQLite 任务。计算节点停机不会阻塞登记和已有 Markdown 的关键词检索；任务完成时复用 M3 的同一份产物，生成供索引的 Markdown。该进程没有端口，不收远程任意路径，不执行作业指定的命令，也不调用云服务。默认执行原生 CPU 解析；需要 OCR 的页面由 M3 标记，不会自动外发或启用 GPU。可选模式只用本机 Tesseract，生成需人工复核的独立稿，不改写索引或手工修订。
+
+## 本机
+
+准备分开的、本地磁盘上的 `queue`、`archive`、`inbox` 和凭据目录。队列与归档不能互相嵌套；队列只允许属主访问。将准许处理的文件放在自选的 `inbox`。
+
+```sh
+umask 077
+mkdir -p /path/private/{queue,archive,inbox,secrets}
+python3 worker/pwiki_worker.py --queue-root /path/private/queue register \
+  --domain personal --worker cpu-a --credential-file /path/private/secrets/cpu-a
+python3 worker/pwiki_worker.py --queue-root /path/private/queue enqueue \
+  --domain personal --inbox /path/private/inbox --input example.pdf
+python3 worker/pwiki_worker.py --queue-root /path/private/queue work-once \
+  --domain personal --worker cpu-a --credential-file /path/private/secrets/cpu-a \
+  --storage /path/private/archive
+python3 worker/pwiki_worker.py --queue-root /path/private/queue show --domain personal --job 'JOB_ID'
+```
+
+`work-once` 无可领取任务时返回 `idle`，长期服务用 `serve`。索引该域的 `archive/personal/markdown`，不要索引原件、队列、凭据或其他域目录。CLI 都由可信本地管理员运行。凭据文件不打印、不覆盖；`revoke --domain personal --worker cpu-a` 后，注册另一个 ID 即可轮换，等待中的其他授权节点可重领。撤权后旧租约不能完成提交；先前已授权的本地解析进程在下一次续租时停止。
+
+若明确启用 OCR，在相同镜像的入队和执行命令后都附加 `--ocr-lang eng`（或 `chi_sim+eng`）。语言和 OCR 脚本版本纳入队列键；原生节点和另一种语言的节点不会领取。只处理 PDF 中 M3 标记的页面，结果返回复核稿的位置而非整份 OCR 文本。每阶段用独立子进程，退出时释放计算资源，没有常驻推理或隐式回退。
+
+## Docker
+
+```sh
+docker build -f worker/Dockerfile -t pwiki-worker:local .
+sh worker/smoke-docker.sh pwiki-worker:local
+# 可选：宿主需有 pdftoppm，用合成 PDF 验证容器 OCR
+PWIKI_SMOKE_OCR=1 sh worker/smoke-docker.sh pwiki-worker:local
+```
+
+容器默认非 root；匹配宿主私有目录的 UID/GID。生产运行参照 smoke 脚本中的 worker 调用：队列卷、M3 归档卷和只读凭据卷，`--network none`、不发布端口。管理员入队用单独的一次性容器，只读挂载放行的 inbox；计算进程不挂载 inbox。使用相同容器镜像完成入队和执行；保存下述目录时不要把 SQLite 的 WAL 文件分开复制。
+
+## 验收与限制
+
+- `python3 -m unittest discover -s worker -p test_worker.py`：任务重启后的存续；无节点时原件可读；租约争抢只一方成功；到期、撤权和重领后旧节点不能完成；失败退避与重试上限；重复提交及两个读取方复用产物；真实 M3 CLI 写出索引 Markdown。
+- 入队键包含域、内容 SHA-256、扩展名和 M3 脚本版本。同字节、同格式可复用；不同版本的 worker 不会默默执行旧任务。升级前排空旧版本或明确重入队；旧状态可以查询。失败不打开云回退。
+- 队列是本地 SQLite WAL。多进程可以在同一本地卷争抢租约，但不要放到 NFS，也不能把共享数据库访问当作不可信节点之间的权限隔离。Docker 建议每个信任域单独配置卷和运行账号。未实现跨主机领取、GPU 调度、常驻模型闲置卸载或多副本共享数据库。
+- 任务可能在解析完成但任务提交之前中断，重领时可再执行一次。固定每份原件的 M3 文档 ID，M3 的内容缓存和独立手工修订保证不重复生成逻辑原件，不承诺子进程只运行一次。建议停写后备份队列和归档；部署前演练恢复。存储中的无引用对象不自动删除。

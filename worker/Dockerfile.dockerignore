@@ -1,0 +1,8 @@
+# The runtime image must not receive repo metadata, credentials, or real documents.
+**
+!ingest/
+!ingest/ingest.py
+!ocr/
+!ocr/run_ocr.py
+!worker/
+!worker/pwiki_worker.py
