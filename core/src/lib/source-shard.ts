@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
-import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { markdownHash } from "./parser.js";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { sourceIndexFile, sourcesDir } from "../config.js";
@@ -136,7 +136,15 @@ export function writeSourceIndex(source: SourceRef, entries: FileEntry[]): void 
       entries.map((entry) => [normalizeRelPath(entry.relPath), entry]),
     ),
   };
-  writeFileSync(sourceIndexFile(source.id), JSON.stringify(data, null, 2), "utf-8");
+  const index = sourceIndexFile(source.id);
+  const temporary = index + "." + randomUUID() + ".tmp";
+  try {
+    // Readers of the previous file see a complete snapshot while this one is prepared.
+    writeFileSync(temporary, JSON.stringify(data, null, 2), { encoding: "utf-8", flag: "wx", mode: 0o600 });
+    renameSync(temporary, index);
+  } finally {
+    rmSync(temporary, { force: true });
+  }
 }
 
 export function upsertSourceEntries(source: SourceRef, entries: FileEntry[]): void {

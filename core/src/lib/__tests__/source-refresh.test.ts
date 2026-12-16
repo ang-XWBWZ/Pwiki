@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync,
+  closeSync, mkdtempSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,6 +37,21 @@ afterEach(async () => {
 });
 
 describe("source synchronization", () => {
+  it("publishes new source snapshots atomically for readers with the old file open", async () => {
+    const path = sourceIndexFile(id);
+    const expected = readFileSync(path);
+    const oldReader = openSync(path, "r");
+    try {
+      write("a.md", "# A\nReindexedEvidence");
+      expect((await engine.refreshSource(id)).index).toBe("updated");
+      expect(readFileSync(oldReader)).toEqual(expected);
+      expect(readFileSync(path)).not.toEqual(expected);
+      expect((await engine.search("ReindexedEvidence", "keyword", { source: id }))[0]?.relPath).toBe("a.md");
+    } finally {
+      closeSync(oldReader);
+    }
+  });
+
   it("previews changes without touching cached content or stored indexes, including preserved mtimes", async () => {
     const original = readFileSync(sourceIndexFile(id));
     const stamp = statSync(file("a.md")).mtime;

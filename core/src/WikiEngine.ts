@@ -74,6 +74,7 @@ import {
 import type { KnowledgeAreaFile, KnowledgeAreaSummary } from "./lib/knowledge-area.js";
 import { assembleContext, rememberDecision } from "./lib/project-context.js";
 import { appendCheckpoint, checkpointHistory, type CheckpointInput } from "./lib/checkpoints.js";
+import { withWorkspaceWrite } from "./lib/workspace-write.js";
 import type { ContextOptions, RememberInput } from "./lib/project-context.js";
 import type {
   SearchMode,
@@ -206,35 +207,39 @@ export class WikiEngine {
   async refreshSource(selector: string, options: { keywordOnly?: boolean; full?: boolean } = {}) {
     const source = projectSource(selector);
     await this.vectorQueue.drain();
-    const entries = await this.scan(source, true);
-    const previous = readSourceIndex(source.id);
-    const { report, updates, removed } = compareEntries(source.id, entries, previous);
-    const rebuild = options.full || !sourceIndexExists(source.id) || !hasBm25Index(source.id) ||
-      (entries.length > 0 && !Object.keys(previous).length);
-    const changed = updates.length > 0 || removed.length > 0;
+    // The scan and index publication must share the lock used by stdio edits.
+    // Do not hold it during model inference.
+    const { report, entries, index } = await withWorkspaceWrite(async () => {
+      const entries = await this.scan(projectSource(source.id), true);
+      const previous = readSourceIndex(source.id);
+      const { report, updates, removed } = compareEntries(source.id, entries, previous);
+      const rebuild = options.full || !sourceIndexExists(source.id) || !hasBm25Index(source.id) ||
+        (entries.length > 0 && !Object.keys(previous).length);
+      const changed = updates.length > 0 || removed.length > 0;
 
-    if (changed || rebuild) {
-      const docs = rebuild ? entries : updates;
-      const contents = docs.map(entry => {
-        const content = cache.getContent(entry.relPath, source.path, entry.contentHash);
-        if (content === undefined) throw new Error("Document changed during indexing. Retry the refresh.");
-        return { relPath: entry.relPath, content };
-      });
-      reconcileManifest(contents, removed, source.id);
-      vec.removeEmbeddings(removed, source.id);
-      for (const path of removed) cache.removeContent(path, source.path);
-      const index = buildBm25Index(docs, source.id);
-      if (rebuild) writeBm25Index(index, source.id);
-      else applyBm25Changes(index, removed, source.id);
-      idx.mergeIndex(entries, source.path);
-      writeSourceIndex(source, entries);
-    } else if (!options.keywordOnly) {
-      cfg.setLastScan(new Date().toISOString());
-    }
+      if (changed || rebuild) {
+        const docs = rebuild ? entries : updates;
+        const contents = docs.map(entry => {
+          const content = cache.getContent(entry.relPath, source.path, entry.contentHash);
+          if (content === undefined) throw new Error("Document changed during indexing. Retry the refresh.");
+          return { relPath: entry.relPath, content };
+        });
+        reconcileManifest(contents, removed, source.id);
+        vec.removeEmbeddings(removed, source.id);
+        for (const path of removed) cache.removeContent(path, source.path);
+        const index = buildBm25Index(docs, source.id);
+        if (rebuild) writeBm25Index(index, source.id);
+        else applyBm25Changes(index, removed, source.id);
+        idx.mergeIndex(entries, source.path);
+        writeSourceIndex(source, entries);
+      } else if (!options.keywordOnly) {
+        cfg.setLastScan(new Date().toISOString());
+      }
+      return { report, entries, index: rebuild ? "rebuilt" as const : changed ? "updated" as const : "unchanged" as const };
+    });
 
     const generatedChunks = !options.keywordOnly && cfg.getSemanticEnabled() && entries.length > 0
       ? await doGenerateEmbeddings(source.path, entries, source.id) : 0;
-    const index = rebuild ? "rebuilt" : changed ? "updated" : "unchanged";
     return { ...report, index, generatedChunks };
   }
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cpSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -303,13 +303,15 @@ test("M1.2: recording is opt-in, append-only and isolated from decisions", async
     const hints = name => tools.find(t => t.name === name).annotations;
     assert(hints("wiki_minutes").readOnlyHint && hints("wiki_list_files").readOnlyHint);
     assert(!hints("wiki_checkpoint").readOnlyHint);
+    const lockPath = join(env.WIKI_HOME, "workspace-lock.sqlite3");
+    const lockBefore = existsSync(lockPath) ? readFileSync(lockPath) : null;
     for (const authorization of [undefined, "policy"]) {
       const error = await call("wiki_checkpoint", { ...handoff, authorization }, true);
       assert.equal(error.code, "NOT_AUTHORIZED");
     }
     assert.deepEqual((await call("wiki_context")).tasks, []);
     assert(!existsSync(join(env.WIKI_HOME, ".checkpoints")));
-    assert(!existsSync(join(env.WIKI_HOME, "workspace-lock.sqlite3")));
+    assert.deepEqual(existsSync(lockPath) ? readFileSync(lockPath) : null, lockBefore);
     const saved = await call("wiki_checkpoint", handoff);
     assert(saved.saved);
     const task = await call("wiki_context", { taskId: handoff.taskId });
