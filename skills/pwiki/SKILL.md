@@ -1,6 +1,6 @@
 ---
 name: pwiki
-description: "用 Pwiki 查项目原文、跨会话接续任务、保存工作纪要、复核或保存决策。适用于已接入 Pwiki 的项目，如“继续上次的导入测试”“把进度留给下个 Agent”。Use for cited lookup, project handoff and decision review in Pwiki. 不用于通用问答或 Pwiki 自身的构建发布。"
+description: "用 Pwiki 查项目原文、跨会话接续任务、保存工作纪要、复核或保存决策，或按明确指定的档案参考历史经验。适用于已接入 Pwiki 的项目，如“继续上次的导入测试”“把进度留给下个 Agent”。Use for cited lookup, project handoff and decision review in Pwiki. 不用于通用问答或 Pwiki 自身的构建发布。"
 ---
 
 # Pwiki 项目知识
@@ -21,6 +21,7 @@ description: "用 Pwiki 查项目原文、跨会话接续任务、保存工作�
 | --- | --- |
 | 问具体问题 | 直接 `wiki_context({source, query})`。已知文件且只要正文时可直接 `wiki_read_entry({source, path})`。 |
 | “接着做”“把进度留给下个 Agent” | 见[任务交接](references/handoff.md)。先用不带 `query` 的 `wiki_context({source})` 找任务。已知任务 ID 可直接传 `taskId`。存在歧义先澄清，不按时间猜。接续本身不授权保存。 |
+| “请用 A 的经验看这次导入” | 只在本次范围和档案已明确时，读[经验视角](references/perspectives.md)。经验提示补查什么，不改变项目证据；没有该工具或未选档案时仍用普通查证。 |
 | “上次为什么这么定，现在还能用吗” | 比对原文和关联决定，留意版本与例外。带 `query` 只返回与命中文档关联的决定。未命中时查无查询词的项目概览，新版可用 `projectOnly: true` 跳过任务列表。 |
 | “把这个决定存进 Pwiki” | 只在明确要求保存或替换项目决策时读 [保存决策](references/decisions.md)。总结、接手和一般追问都不自动写入。 |
 

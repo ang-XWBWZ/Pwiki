@@ -5,7 +5,7 @@ export PYTHONDONTWRITEBYTECODE=1
 printf '\n== Build and native regression ==\n'
 ./node_modules/.bin/tsc -b cli mcp
 npm test -w @llangtop/pwiki-core
-node --test mcp/test/agent.test.mjs mcp/remote/test/*.test.mjs \
+node --test mcp/test/*.test.mjs mcp/remote/test/*.test.mjs \
   experiments/resume/resume.test.mjs experiments/shared-domain/*.test.mjs
 printf '\n== Ingest, OCR and offline worker ==\n'
 for component in ingest ocr worker; do

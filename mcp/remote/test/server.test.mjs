@@ -235,6 +235,7 @@ if (!tlsDir) {
       assert.equal((await invoke(other, "wiki_context", { query: "amberorchid" })).passages.length, 0);
       assert(!(await desktop.listTools()).tools.some(tool => tool.name === "wiki_load"));
       assert(!(await desktop.listTools()).tools.some(tool => tool.name === "wiki_refresh"));
+      assert(!(await desktop.listTools()).tools.some(tool => tool.name === "wiki_perspective"));
       await writeFile(join(projectA.sourcePath, "new-import.md"), "# New import\nOpalwinter is ready to index.");
       const deadline = Date.now() + 5_000;
       while (Date.now() < deadline) {

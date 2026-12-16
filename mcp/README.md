@@ -206,3 +206,7 @@ Cross-Encoder 精排。搜索结果会显示 `reranker` 分数和 `original rank
 | `LLM_API_KEY` | LLM API Key |
 | `LLM_API_BASE` | 自定义 API 地址 |
 | `LLM_MODEL` | 自定义模型 |
+
+### M6 本地实验：经验视角
+
+`wiki_context` 照常用于事实与交接。仅在本地宿主设置 `PWIKI_ENABLE_PERSPECTIVES=1` 后，才会公开只读的 `wiki_perspective`。它要求明确的来源 ID 和档案 ID，把经验与同一查询的项目证据分栏；不增权、不写回、不改变模型身份，也不代理到远程网关。见 [经验视角设计与样例](../docs/perspectives.md)。
