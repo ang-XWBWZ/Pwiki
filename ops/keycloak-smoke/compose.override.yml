@@ -1,0 +1,35 @@
+# Disposable local integration only; never use this realm or development database in production.
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.3
+    pull_policy: never
+    command: [start-dev, --import-realm, --http-enabled=false]
+    environment:
+      KC_HOSTNAME: "${PWIKI_KEYCLOAK_PUBLIC:?}"
+      KC_HTTPS_CERTIFICATE_FILE: /opt/keycloak/conf/smoke.crt
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /opt/keycloak/conf/smoke.key
+    ports:
+      - target: 8443
+        published: "${PWIKI_KEYCLOAK_PORT:?}"
+        host_ip: 127.0.0.1
+        protocol: tcp
+    volumes:
+      - type: bind
+        source: ${PWIKI_KC_FIXTURE:?}/realm.json
+        target: /opt/keycloak/data/import/pwiki-realm.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${PWIKI_KC_FIXTURE:?}/server.crt
+        target: /opt/keycloak/conf/smoke.crt
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${PWIKI_KC_FIXTURE:?}/server.key
+        target: /opt/keycloak/conf/smoke.key
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [pwiki]
