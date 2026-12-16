@@ -253,4 +253,3 @@ test('Pwiki shared domains, separate clients on loopback only', { timeout: 25000
     rmSync(root, { recursive: true, force: true });
   }
 });
-
