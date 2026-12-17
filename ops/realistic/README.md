@@ -19,6 +19,8 @@ export PWIKI_TEST_MODELS_DIR=/absolute/local-models
 export PWIKI_VECTOR_MODEL_DIR=/absolute/local-models/bge-base-zh-v1.5
 export PWIKI_TEST_TESSDATA=/absolute/tessdata
 export PWIKI_CHINESE_PYTHONPATH=/absolute/python-packages
+# Optional if those wheels were installed for a different Python:
+export PWIKI_CHINESE_PYTHON=/absolute/compatible/python
 export PWIKI_PADDLE_ROOT=/absolute/paddle-cpu-lab
 bash ops/realistic/run.sh /absolute/new-results-directory
 ```
