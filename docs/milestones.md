@@ -6,6 +6,9 @@
 
 **Docker 工作分支已推进 M1–M5。** 以 [验收记录](roadmap-verification.md) 和对应测试为准；实际手机跨网仍是部署门槛。
 
+**独立拟真环境**：三网段交接、旧库迁移、中文 OCR、分离存储的计算节点及 M6 验收已加入
+[可复现的实验分支](realistic-acceptance.md)。拟真结论不替代生产和真机验收。
+
 ## 独立复审后的试用门槛
 
 见 [整改与验收记录](review-followup.md)。
