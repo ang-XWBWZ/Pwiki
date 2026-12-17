@@ -37,11 +37,13 @@ run() {
   "$@" 2>&1 | tee "$output/$name.log"
 }
 git rev-parse HEAD > "$output/git-revision"
-run roadmap env PWIKI_REQUIRE_RELEASE_SMOKES=1 PWIKI_VERIFY_KEYCLOAK=1 PWIKI_NETWORK_LAB=1 bash ops/verify-roadmap.sh
+run roadmap env PWIKI_REQUIRE_RELEASE_SMOKES=1 PWIKI_VERIFY_KEYCLOAK=1 PWIKI_NETWORK_LAB=0 bash ops/verify-roadmap.sh
+run segmented-handoff env PWIKI_NETWORK_LAB=1 bash ops/keycloak-smoke/smoke.sh
 run legacy-migration python3 -m unittest discover -s ops/realistic/migration -v
 run cross-node-compute bash experiments/remote-worker/smoke.sh "$PWIKI_WORKER_E2E_IMAGE"
 run chinese-documents env PYTHONPATH="$PWIKI_CHINESE_PYTHONPATH" python3 experiments/realistic-chinese/run.py \
-  "$output/chinese" --paddle-root "$PWIKI_PADDLE_ROOT"
+  "$output/chinese" --paddle-root "$PWIKI_PADDLE_ROOT" \
+  --worker-image "$PWIKI_WORKER_E2E_IMAGE" --mcp-image "$PWIKI_IMAGE"
 run perspective-lifecycle python3 -m unittest discover -s experiments/perspective-lifecycle -p 'test_*.py' -v
 run perspective-eval-unit bash -c 'cd experiments/perspectives/stage2 && python3 -m unittest test_stage2.py'
 run perspective-eval python3 experiments/perspectives/stage2/stage2.py "$output/perspective-stage2.json"
