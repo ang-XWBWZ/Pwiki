@@ -82,6 +82,10 @@ test("an empty install tells an agent what to do and serves citations without mo
     assert.equal(catalog.wiki_perspective, undefined);
     const status = await call("wiki_status");
     assert.equal(status.state, "empty");
+    assert.equal(status.deployment, "local");
+    assert.equal(status.capabilities.sourceSelection, true);
+    assert.equal(status.capabilities.serverAssignedAuthor, false);
+    assert.equal(status.capabilities.perspectives, false);
     assert.match(status.next, /wiki_load/);
     assert.equal((await call("wiki_context", {}, true)).code, "NO_SOURCE");
     assert.equal((await call("wiki_load", { path: join(dir, "missing") }, true)).code, "INVALID_DIRECTORY");

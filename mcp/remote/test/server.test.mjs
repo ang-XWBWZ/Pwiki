@@ -65,6 +65,7 @@ if (!tlsDir) {
   const require = createRequire(new URL("../../package.json", import.meta.url));
   const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
   const { StreamableHTTPClientTransport } = require("@modelcontextprotocol/sdk/client/streamableHttp.js");
+  const { StdioClientTransport } = require("@modelcontextprotocol/sdk/client/stdio.js");
   const { startRemoteServer } = await import("../server.mjs");
 
   const sourceFile = "docs/guide.md";
@@ -187,6 +188,25 @@ if (!tlsDir) {
         accessFile, projects,
       };
 
+      // Author the fixture decision through the real local SDK, before the
+      // remote service takes ownership of that project's data directory.
+      const local = new Client({ name: "fixture-editor", version: "1" });
+      try {
+        await mkdir(projectA.dataDir, { mode: 0o700 });
+        await local.connect(new StdioClientTransport({
+          command: process.execPath, args: [fileURLToPath(new URL("../../dist/index.js", import.meta.url))],
+          cwd: projectA.dataDir, env: { WIKI_HOME: projectA.dataDir, WIKI_SOURCE: projectA.sourcePath },
+        }));
+        const { sourceId } = await invoke(local, "wiki_status");
+        const evidence = await invoke(local, "wiki_context", { source: sourceId, query: "amberorchid", mode: "keyword" });
+        const saved = await invoke(local, "wiki_remember", {
+          key: "keep-original", decision: "关键词检索保留原文。", citation: evidence.passages[0].citation,
+        });
+        assert.equal(saved.saved, true);
+      } finally {
+        await local.close();
+      }
+
       remote = await startRemoteServer(config);
       assert.equal(remote.url.protocol, "https:");
       const metadataUrl = new URL("/.well-known/oauth-protected-resource/mcp", remote.url);
@@ -228,7 +248,18 @@ if (!tlsDir) {
       assert.equal(left.content, contentA);
       assert.equal(right.content, contentB);
       assert.notEqual(left.reference.sourceId, right.reference.sourceId);
-      assert(!JSON.stringify(await invoke(desktop, "wiki_status")).includes(root));
+      const status = await invoke(desktop, "wiki_status");
+      assert(!JSON.stringify(status).includes(root));
+      assert.equal(status.deployment, "remote");
+      assert.equal(status.capabilities.sourceSelection, false);
+      assert.equal(status.capabilities.serverAssignedAuthor, true);
+      assert.equal(status.capabilities.checkpoints, true);
+      assert.equal(status.capabilities.saveDecisions, false);
+      const { tools } = await desktop.listTools();
+      assert(tools.find(tool => tool.name === "wiki_context").inputSchema.properties.projectOnly);
+      assert(!Object.hasOwn(tools.find(tool => tool.name === "wiki_context").inputSchema.properties, "source"));
+      assert(!Object.hasOwn(tools.find(tool => tool.name === "wiki_checkpoint").inputSchema.properties, "author"));
+      assert(!tools.some(tool => tool.name === "wiki_remember"));
       assert((await invoke(desktop, "wiki_context", { query: "amberorchid" })).passages.some(
         passage => passage.text.includes("amberorchid"),
       ));
@@ -263,6 +294,11 @@ if (!tlsDir) {
       const phone = await connect("viewer", "fresh-phone-agent");
       const overview = await invoke(phone, "wiki_context");
       assert.equal(overview.tasks.length, 1);
+      assert.equal((await invoke(phone, "wiki_status")).capabilities.checkpoints, false);
+      const decisions = await invoke(phone, "wiki_context", { projectOnly: true });
+      assert.equal(decisions.sourceId, overview.sourceId);
+      assert(decisions.decisions.some(decision => decision.key === "keep-original"));
+      assert.equal(decisions.tasks, undefined);
       assert.equal(overview.tasks[0].title, progress.title);
       const taskId = overview.tasks[0].taskId;
       const { checkpoint } = await invoke(phone, "wiki_context", { taskId });

@@ -63,6 +63,15 @@ node mcp/remote/server.mjs /srv/pwiki/private/server.json
 
 匿名出现带 `resource_metadata` 的 HTTP 401 属于预期；元数据 URL 在 `/.well-known/oauth-protected-resource/mcp`。只允许匹配的 Host，拒绝其他站点的 Origin；本版不做浏览器跨站 CORS。现有进程只允许一台网关接管一个项目数据目录；非协同编辑器和多网关同时写不在保证范围。
 
+## 共用 Skill
+
+接入后先用 `wiki_status({})` 和工具发现。状态中的 `deployment: "remote"`、
+`capabilities` 与 `canWrite` 说明此连接的参数与能力。网关绑定项目、作者，客户端不传
+顶层 `source`、`author` 或 `mode`；作为引用的 `reference.sourceId` 必须保留。
+查决策用 `wiki_context({projectOnly:true})`。记录纪要仅在明确授权后传
+`authorization:"user"`，并要求当前连接实际公布 `wiki_checkpoint`。
+更多示例见 [部署参数对照](../../skills/pwiki/references/deployments.md)。
+
 ## 真机验收与恢复
 
 - 先用样例 Markdown，在电脑 Agent 通过真实 OAuth 写一条有引用的 checkpoint。记下快照 ID。

@@ -81,9 +81,13 @@ export function toolsFor(project, identity) {
     server.registerTool(name, { description, inputSchema: z.object(shape).strict(), annotations: { readOnlyHint } },
       args => Promise.resolve().then(() => run(args)).catch(() => fail("PROJECT_OPERATION_FAILED")));
   register("wiki_status", "Check this assigned project; then call wiki_context.", {}, () =>
-    ok({ projectId: identity.projectId, sourceId: project.sourceId, canWrite: identity.canWrite === true, indexRefresh: project.refreshState }));
+    ok({ deployment: "remote", capabilities: {
+      sourceSelection: false, serverAssignedAuthor: true, checkpoints: identity.canWrite === true,
+      fileEditing: false, readDecisions: true, saveDecisions: false, perspectives: false,
+    }, projectId: identity.projectId, sourceId: project.sourceId, canWrite: identity.canWrite === true, indexRefresh: project.refreshState }));
   register("wiki_context", "After wiki_status, search keywords or find tasks. Use taskId to resume one task.",
     { query: text(200).optional(), taskId: id.optional(), taskOffset: offset, includeClosed: z.boolean().optional(),
+      projectOnly: z.boolean().optional().describe("Skip task candidates when reading project decisions."),
       pathPrefix: relative.optional(), limit: count(10), budget },
     args => project.run("wiki_context", { ...args, mode: "keyword" }));
   register("wiki_list_files", "List this project's indexed files; pass a path to wiki_read_entry.",

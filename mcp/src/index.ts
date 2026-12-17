@@ -968,15 +968,20 @@ tool(
     if (source && !selected) return sourceFailure(source);
     const active = selected ?? (configuredPath ? resolveLoadedSource(configuredPath) : null);
     const status = readiness(engine.status(active?.id), active?.id, source ? undefined : setupError);
+    const contract = { deployment: "local", capabilities: {
+      sourceSelection: true, serverAssignedAuthor: false, checkpoints: true,
+      fileEditing: true, readDecisions: true, saveDecisions: true,
+      perspectives: process.env.PWIKI_ENABLE_PERSPECTIVES === "1",
+    } };
     const connected = await prepared;
     const onConnect = connected?.sourceId === status.sourceId ? connected : undefined;
     if (!checkChanges || !status.sourceId || status.state === "unavailable" || status.state === "setup_error") {
-      return response({ ...status, onConnect });
+      return response({ ...status, ...contract, onConnect });
     }
     const changes = await engine.checkChanges(status.sourceId);
     const pending = changes.added + changes.modified + changes.removed;
     const next = pending ? "Call wiki_refresh for this source ID before using the changed files." : status.next;
-    return response({ ...status, onConnect, changes, next });
+    return response({ ...status, ...contract, onConnect, changes, next });
   },
 );
 
