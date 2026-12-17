@@ -47,3 +47,18 @@ MCP 的自然错误会原样返回，模型可以自己修正，宿主不会重�
 两款小模型合计 24 次，未发出可执行的 MCP 调用。唯一成功是 3B 无 Skill 时查证；
 没有模型完成接续或授权写入并回读。此试验用通用 JSON 桥，不代表原生工具调用或所有小模型。
 见 [复现方式](../experiments/skill-portability/README.md) 和 [原始结果](../experiments/skill-portability/results/)。
+
+## 短版入口复测
+
+默认 Skill 从 44 行减到 17 行；交接、部署和其他细节按任务查参考，不预装长说明。
+权限、项目范围、写入条件和回读仍保留，服务端未改。要复现上面的旧版四组，先在独立
+工作树检出 `11c82d4`；当前入口已不是旧 Skill。
+
+同一真实 MCP、工具说明、任务、seed、模型版本与通用 JSON 桥，用新入口单独跑
+Qwen2.5 0.5B / 3B，各三项。两者都是旧版 **0/3**，新版 **0/3**；
+0.5B 在新版两项任务中开始提交调用，但参数均被拒绝；3B 三次均未调用工具。
+查证任务第一轮提示从 4,580 token 降到 2,300 token。试验同时改了入口和参考的注入方式；
+仅测试默认入口，不模拟按需打开文件，不能判定单独缩字或原生调用会怎样。
+
+命令：`node experiments/skill-portability/run.mjs NEW_OUTPUT.json qwen2.5:3b lookup short 21115`。
+[六份记录](../experiments/skill-portability/short-results/)。
