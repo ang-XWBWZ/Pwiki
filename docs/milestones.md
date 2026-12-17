@@ -8,6 +8,8 @@
 
 ## 独立复审后的试用门槛
 
+见 [整改与验收记录](review-followup.md)。
+
 - [x] **文档身份与版本**：Worker 对同一逻辑文档使用稳定的 Markdown 路径，只索引最近成功发布的修订，保留历史原件。原路径旧引用会提示复核；旧 `job-*` 文件必须确认映射后再迁移。
 - [x] **MCP 合约**：同一 Skill 从 `wiki_status` 和工具参数发现本地／远程能力；项目和作者仍由远程服务端绑定。
 - [x] **统一验收入口**：`npm run verify:roadmap`；发布前启用 `PWIKI_REQUIRE_RELEASE_SMOKES=1`，避免漏掉实机模型和 Docker 参数。
