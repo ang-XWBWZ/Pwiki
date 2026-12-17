@@ -120,7 +120,7 @@ const TOOL_REFERENCE = `# Pwiki command reference
 Read each tool's \`description\` and \`inputSchema\` before use; they contain the exact preconditions and arguments.`;
 
 const server = new McpServer(
-  { name: "pwiki", version: "1.4.0" },
+  { name: "pwiki", version: "1.5.0" },
   { instructions: SERVER_INSTRUCTIONS },
 );
 

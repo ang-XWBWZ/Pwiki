@@ -8,15 +8,22 @@ Pwiki 让你从项目文档里找出原文，带着文件、行号和内容哈�
 
 > Pwiki is a local-first Markdown knowledge engine for people and AI agents. Search your own files, cite the relevant lines, and carry reviewed decisions across sessions.
 
-## 本地任务交接（源码版）
+## 本地任务交接
 
 在一个会话中说“把 Markdown 导入的验证结果和下一步留给下个 Agent”。新会话说“继续复测导入”。若同时有 PDF 导入任务，Agent 会先请你选择。纪要按项目和任务追加，长期决策单独确认。
 
-此功能尚未包含在 npm 1.4.0。已安装依赖的仓库可执行 `npx tsc -b cli mcp`，再用 `node cli/dist/index.js connect "/absolute/path/to/notes"` 生成本地配置。详见 [MCP 任务交接与版本检查](mcp/README.md#任务交接)。
+本功能从 1.5.0 开始提供。已安装依赖的仓库可执行 `npx tsc -b cli mcp`，再用 `node cli/dist/index.js connect "/absolute/path/to/notes"` 生成本地配置。详见 [MCP 任务交接与版本检查](mcp/README.md#任务交接)。
 
 ## Docker 工作栈（源码版）
 
-用 [Docker 自托管与工作栈](ops/README.md) 部署 HTTPS MCP，以及独立的断网入库、OCR 复核和向量 worker。查看 [里程碑验证记录](docs/roadmap-verification.md) 区分已实测的能力和部署前仍需验证的场景。此分支未替代已发布的 1.4.0。
+用 [Docker 自托管与工作栈](ops/README.md) 部署 HTTPS MCP，以及独立的断网入库、OCR 复核和向量 worker。查看 [里程碑验证记录](docs/roadmap-verification.md) 区分已实测的能力和部署前仍需验证的场景。Docker 镜像从源码构建，不随 npm 包安装。
+
+## 1.5.0 更新
+
+- **跨会话任务交接**：按项目保存和回读已授权的纪要，检查引用版本。
+- **自托管工作栈**：HTTPS MCP、隔离的离线入库与向量 worker；OCR 副稿待复核，不自动入库。
+- **文档版本**：同一逻辑文档只索引最近成功发布的修订。旧库先看[迁移说明](ops/realistic/migration/README.md)。
+- **Skill 与实验**：短入口按需读参考；经验视角仍默认关闭。真机跨网与生产私有库未验收。
 
 ## 1.4.0 更新
 
@@ -31,7 +38,7 @@ Pwiki 让你从项目文档里找出原文，带着文件、行号和内容哈�
 需要 Node.js 22 或更高版本。将 CLI 和 MCP 安装在同一个 Node.js 环境中。
 
 ```bash
-npm install -g @llangtop/pwiki-cli@1.4.0 @llangtop/pwiki-mcp@1.4.0
+npm install -g @llangtop/pwiki-cli@1.5.0 @llangtop/pwiki-mcp@1.5.0
 pwiki --version
 ```
 
@@ -70,7 +77,7 @@ pwiki connect .
 | 任务 | 调用 | 结果 |
 | --- | --- | --- |
 | 首次连接 | `wiki_status` | 查看可用来源、索引状态、向量覆盖率和下一步 |
-| 恢复项目 | `wiki_context`，省略 query | 源码版优先列出任务，传 `taskId` 可接手，传 `projectOnly: true` 可直接查看决策和推荐入口 |
+| 恢复项目 | `wiki_context`，省略 query | 优先列出任务，传 `taskId` 可接手，传 `projectOnly: true` 可直接查看决策和推荐入口 |
 | 查证一个问题 | `wiki_context`，传入 query | 获得带有 sourceId、path、行号和 contentHash 的段落 |
 | 扩大查找范围 | `wiki_search`，再用 `wiki_read_entry` 或 `wiki_read_chunk` | 查看更多候选和原文 |
 | 保存决策 | `wiki_remember`，传入 key、decision 和原样复制的 citation | 保存经用户确认的结论、理由和引用 |
@@ -155,7 +162,7 @@ pwiki refresh . --full
 项目决策的保存与复核在 Core、CLI 和 MCP 中提供。Web 服务内置 HTTP 适配器，可单独启动。
 
 ```bash
-npm install -g @llangtop/pwiki-webpage@1.4.0
+npm install -g @llangtop/pwiki-webpage@1.5.0
 pwiki-webpage
 ```
 

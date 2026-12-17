@@ -1,11 +1,11 @@
 # @llangtop/pwiki-mcp
 
-Pwiki 为支持 stdio MCP 的客户端提供本地检索、任务交接、项目决策和引用复核。需要 Node.js 22 或更高版本。当前源码有 31 个工具，已发布的 1.4.0 有 28 个。
+Pwiki 为支持 stdio MCP 的客户端提供本地检索、任务交接、项目决策和引用复核。需要 Node.js 22 或更高版本。1.5.0 增加任务纪要；经验视角仍默认关闭。
 
 ## 安装
 
 ```bash
-npm install -g @llangtop/pwiki-cli@1.4.0 @llangtop/pwiki-mcp@1.4.0
+npm install -g @llangtop/pwiki-cli@1.5.0 @llangtop/pwiki-mcp@1.5.0
 pwiki connect "/absolute/path/to/notes"
 ```
 
@@ -49,7 +49,7 @@ node cli/dist/index.js connect "/absolute/path/to/notes"
 
 调用 `wiki_context` 并传入 `{"query":"如何校验写入结果"}`，从 `passages` 选出支持结论的原文。默认最多返回 5 段原文和 5 个决策，`budget` 限制原文与决策正文的合计 UTF-16 长度，默认 3000，不含元数据。检查 `truncated` 与 `refresh`。需要完整原文时按 source ID 和 path 读取。
 
-仅在用户要求保存时调用 `wiki_remember`，传入短名称 `key`、包含原因的 `decision` 以及原样复制的 `passages[i].citation`。记录保存为当前数据目录下的 Markdown 领域文件。再次调用 `wiki_context`，省略 query，源码版加 `projectOnly: true` 查看决策。有 query 时只显示命中文档关联的记录。
+仅在用户要求保存时调用 `wiki_remember`，传入短名称 `key`、包含原因的 `decision` 以及原样复制的 `passages[i].citation`。记录保存为当前数据目录下的 Markdown 领域文件。再次调用 `wiki_context`，省略 query，传 `projectOnly: true` 查看决策。有 query 时只显示命中文档关联的记录。
 
 | 状态 | 含义 |
 | --- | --- |
@@ -61,7 +61,7 @@ node cli/dist/index.js connect "/absolute/path/to/notes"
 
 ## 任务交接
 
-以下适用于源码版。在仓库根目录完成依赖安装后运行 `npx tsc -b cli mcp`。通过 `node cli/dist/index.js connect "/absolute/path/to/notes"` 取得配置。确认客户端工具列表中有 `wiki_checkpoint`。
+从 1.5.0 起，通过 `pwiki connect "/absolute/path/to/notes"` 取得配置。确认客户端工具列表中有 `wiki_checkpoint`。
 
 1. `wiki_status` 确认项目。`wiki_context({source})` 有任务时只列候选摘要。用 `taskOffset` 接着读 `nextTaskOffset`。默认优先列进行中任务，已完成、取消、撤销的任务需 `includeClosed: true`。
 2. 按用户意图匹配，有歧义先问。选定后传 `{source, taskId}` 恢复一项进度。查原文另传 `query`，查决策另传 `projectOnly: true`。不混用任务和文档范围。
@@ -92,7 +92,7 @@ node cli/dist/index.js connect "/absolute/path/to/notes"
 ### 文件版本与恢复
 
 - 用 `wiki_list_files` 按 `source` 和可选 `pathPrefix` 列索引路径。将 `nextOffset` 作为下一页 `offset`。
-- **调用变更**　源码版修改、改标题或移动文件时，必须将 `wiki_read_entry` 返回的 `revision` 作为 `previousRevision`。遇到 `REVISION_CONFLICT`，重读原文并合并。并发保护覆盖共享同一 `WIKI_HOME` 的新版 stdio 写入进程。外部编辑器、旧客户端直写和多主机写入不在此范围内。
+- **调用变更**　修改、改标题或移动文件时，必须将 `wiki_read_entry` 返回的 `revision` 作为 `previousRevision`。遇到 `REVISION_CONFLICT`，重读原文并合并。并发保护覆盖共享同一 `WIKI_HOME` 的新版 stdio 写入进程。外部编辑器、旧客户端直写和多主机写入不在此范围内。
 - 停写后备份原始 Markdown 目录，以及 `WIKI_HOME` 下的 `config.json`、`.checkpoints/`（含授权来源及历史关系）和 `areas/`（含决策）。保留隐藏目录。宿主授权策略单独管理。恢复到空数据目录后，将原件放回原绝对路径，用 `wiki_refresh` 重建对应源索引，再核对引用。源 ID 依赖路径，更换路径需另行迁移。
 
 ## MCP 发现与操作说明
