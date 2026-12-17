@@ -61,6 +61,8 @@ pwiki resume --source .
 
 ### 下一版上手流程（源码验证中）
 
+[上手流程验收记录](docs/onboarding.md)
+
 从这个分支的仓库根目录运行 `npm ci` 和 `npm run build` 后，进入你的 Markdown 项目目录，运行：
 
 ```bash
