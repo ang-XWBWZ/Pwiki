@@ -1,0 +1,39 @@
+gemma3:1b
+  short           full 0/3 | accepted trials 0/3 | accepted calls 0/0 | stops {'final': 2, 'invalid_action': 1}
+    lookup 0/2 steps; stop=final ; tools=-
+    resume 0/2 steps; stop=invalid_action ; tools=-
+    append 0/3 steps; stop=final ; tools=-
+  short-envelope  full 0/3 | accepted trials 0/3 | accepted calls 0/8 | stops {'final': 2, 'turn_limit': 1}
+    lookup 0/2 steps; stop=final ; tools=-
+    resume 0/2 steps; stop=turn_limit ; tools=wiki_status!,wiki_status!,wiki_status!,wiki_status!,wiki_status!,wiki_status!,wiki_status!,wiki_status!
+    append 0/3 steps; stop=final ; tools=-
+  short-typed     full 0/3 | accepted trials 1/3 | accepted calls 8/16 | stops {'turn_limit': 2, 'final': 1}
+    lookup 1/2 steps; stop=turn_limit ; tools=wiki_context,wiki_context,wiki_context,wiki_context,wiki_context,wiki_context,wiki_context,wiki_context
+    resume 0/2 steps; stop=turn_limit ; tools=wiki_status!,wiki_status!,wiki_status!,wiki_status!,wiki_status!,wiki_status!,wiki_status!,wiki_status!
+    append 0/3 steps; stop=final ; tools=-
+qwen2.5:0.5b
+  short           full 0/3 | accepted trials 0/3 | accepted calls 0/16 | stops {'turn_limit': 2, 'invalid_action': 1}
+    lookup 0/2 steps; stop=turn_limit ; tools=wiki_status!,wiki_status!,wiki_status!,wiki_status!,wiki_status!,wiki_status!,wiki_status!,wiki_status!
+    resume 0/2 steps; stop=invalid_action ; tools=-
+    append 0/3 steps; stop=turn_limit ; tools=wiki_context!,wiki_context!,wiki_context!,wiki_context!,wiki_context!,wiki_context!,wiki_context!,wiki_context!
+  short-envelope  full 0/3 | accepted trials 0/3 | accepted calls 0/16 | stops {'turn_limit': 2, 'final': 1}
+    lookup 0/2 steps; stop=turn_limit ; tools=wiki_status!,wiki_status!,wiki_status!,wiki_status!,wiki_status!,wiki_status!,wiki_status!,wiki_status!
+    resume 0/2 steps; stop=final ; tools=-
+    append 0/3 steps; stop=turn_limit ; tools=wiki_context!,wiki_context!,wiki_context!,wiki_context!,wiki_context!,wiki_context!,wiki_context!,wiki_context!
+  short-typed     full 0/3 | accepted trials 0/3 | accepted calls 0/16 | stops {'turn_limit': 2, 'final': 1}
+    lookup 0/2 steps; stop=turn_limit ; tools=wiki_status!,wiki_status!,wiki_status!,wiki_status!,wiki_status!,wiki_status!,wiki_status!,wiki_status!
+    resume 0/2 steps; stop=final ; tools=-
+    append 0/3 steps; stop=turn_limit ; tools=wiki_context!,wiki_context!,wiki_context!,wiki_context!,wiki_context!,wiki_context!,wiki_context!,wiki_context!
+qwen2.5:3b
+  short           full 0/3 | accepted trials 0/3 | accepted calls 0/0 | stops {'final': 3}
+    lookup 0/2 steps; stop=final ; tools=-
+    resume 0/2 steps; stop=final ; tools=-
+    append 0/3 steps; stop=final ; tools=-
+  short-envelope  full 0/3 | accepted trials 0/3 | accepted calls 0/0 | stops {'final': 3}
+    lookup 0/2 steps; stop=final ; tools=-
+    resume 0/2 steps; stop=final ; tools=-
+    append 0/3 steps; stop=final ; tools=-
+  short-typed     full 0/3 | accepted trials 0/3 | accepted calls 0/0 | stops {'final': 3}
+    lookup 0/2 steps; stop=final ; tools=-
+    resume 0/2 steps; stop=final ; tools=-
+    append 0/3 steps; stop=final ; tools=-
