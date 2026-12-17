@@ -29,7 +29,7 @@ export function exactBytes(input) {
 /** A declared evidence dependency gate, not semantic inference or confirmation. */
 export function dependencyReview(declared, available) {
   const changes = Object.entries(declared).flatMap(([doc, expected]) => {
-    const state = available.get(doc)?.current();
+    const state = available.get(doc)?.observation();
     if (!state || state.state !== "current") return [{ doc, state: state?.state ?? "unavailable" }];
     return expected === state.revision.id ? [] : [{ doc, state: "changed" }];
   });
