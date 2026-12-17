@@ -4,7 +4,7 @@
 // CLI / MCP / 库用户均通过此类交互。
 
 import { resolve, join, dirname, basename } from "node:path";
-import { existsSync, mkdirSync, writeFileSync, readFileSync, renameSync, statSync, unlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, writeFileSync, readFileSync, renameSync, statSync, unlinkSync } from "node:fs";
 import { initWikiConfig, setWikiHome, wikiHome, configFile } from "./config.js";
 import * as cfg from "./lib/store-config.js";
 import * as idx from "./lib/store-index.js";
@@ -43,7 +43,7 @@ import {
 } from "./lib/file-manifest.js";
 import { CoalescingBackgroundQueue } from "./lib/background-queue.js";
 import type { BackgroundQueueStatus } from "./lib/background-queue.js";
-import { markdownHash, parseFileEntry } from "./lib/parser.js";
+import { frontmatterBounds, markdownHash, parseFileEntry } from "./lib/parser.js";
 import {
   currentDocument,
   projectSource,
@@ -104,6 +104,20 @@ export interface EngineConfig {
 type VectorMaintenanceTask =
   | { kind: "embed"; source: SourceRef; relPath: string }
   | { kind: "remove"; source: SourceRef; relPath: string };
+
+// currentDocument accepts canonical source paths only; don't create or move entries
+// through directory aliases that could never be safely read back.
+function entryDestination(root: string, normalized: string): string {
+  const target = resolveWithinSource(root, normalized);
+  let parent = root;
+  for (const part of normalized.split("/").slice(0, -1)) {
+    parent = join(parent, part);
+    const stat = lstatSync(parent, { throwIfNoEntry: false });
+    if (!stat) break;
+    if (!stat.isDirectory()) throw new Error("Entry parent must be a directory, not a file or link");
+  }
+  return target;
+}
 
 export class WikiEngine {
   private readonly warn: (message: string) => void;
@@ -470,8 +484,9 @@ export class WikiEngine {
       return `invalid-path: ${error instanceof Error ? error.message : String(error)}`;
     }
     const finalPath = normalizedPath;
-    const finalAbs = resolveWithinSource(sourceDir, normalizedPath);
-    if (existsSync(finalAbs)) return "exists: " + finalAbs;
+    let finalAbs: string;
+    try { finalAbs = entryDestination(sourceDir, normalizedPath); }
+    catch { return "write-failed: invalid entry parent"; }
 
     const fm = [
       "---",
@@ -484,8 +499,10 @@ export class WikiEngine {
 
     try {
       mkdirSync(dirname(finalAbs), { recursive: true });
-      writeFileSync(finalAbs, fullContent, "utf-8");
+      writeFileSync(finalAbs, fullContent, { encoding: "utf-8", flag: "wx" });
     } catch (error) {
+      const cause = error as NodeJS.ErrnoException;
+      if (cause.code === "EEXIST" && cause.syscall === "open") return "exists: " + finalAbs;
       return `write-failed: ${error instanceof Error ? error.message : String(error)}`;
     }
 
@@ -512,17 +529,20 @@ export class WikiEngine {
     let content: string;
     try { content = readFileSync(fullPath, "utf-8"); } catch { return false; }
 
-    const fmMatch = content.match(/^---\n([\s\S]*?)\n---/);
+    const fm = frontmatterBounds(content);
+    const titleLine = `title: ${newTitle}`;
     let newContent: string;
-    if (fmMatch) {
-      const fm = fmMatch[1];
-      if (/^title:/m.test(fm)) {
-        newContent = content.replace(/^title:.*$/m, `title: ${newTitle}`);
-      } else {
-        newContent = content.replace("---\n", `---\ntitle: ${newTitle}\n`);
-      }
+    if (fm) {
+      const fields = content.slice(fm.start, fm.end);
+      const titleField = /^title:[^\r\n]*/m;
+      const updated = titleField.test(fields)
+        ? fields.replace(titleField, () => titleLine)
+        : titleLine + fm.eol + fields;
+      newContent = content.slice(0, fm.start) + updated + content.slice(fm.end);
     } else {
-      newContent = `---\ntitle: ${newTitle}\n---\n\n${content}`;
+      const eol = content.match(/\r?\n/)?.[0] ?? "\n";
+      const bom = content.startsWith("\uFEFF") ? "\uFEFF" : "";
+      newContent = bom + ["---", titleLine, "---", "", content.slice(bom.length)].join(eol);
     }
 
     writeFileSync(fullPath, newContent, "utf-8");
@@ -540,25 +560,31 @@ export class WikiEngine {
   }
 
   async moveEntry(relPath: string, newRelPath: string, sourceSelector?: string): Promise<boolean> {
+    return (await this.moveEntryResult(relPath, newRelPath, sourceSelector)) === "moved";
+  }
+
+  async moveEntryResult(relPath: string, newRelPath: string, sourceSelector?: string): Promise<"moved" | "occupied" | "unavailable"> {
     const resolved = this.resolveMutationEntry(relPath, sourceSelector);
-    if (!resolved) return false;
+    if (!resolved) return "unavailable";
     const { entry, source } = resolved;
 
     const normalizedOldPath = entry.relPath;
     let normalizedNewPath: string;
+    let dstFile: string;
     try {
       normalizedNewPath = normalizeMarkdownRelPath(newRelPath);
+      dstFile = entryDestination(source.path, normalizedNewPath);
     } catch {
-      return false;
+      return "unavailable";
     }
     const srcFile = resolveWithinSource(source.path, normalizedOldPath);
-    const dstFile = resolveWithinSource(source.path, normalizedNewPath);
-    if (!existsSync(srcFile) || existsSync(dstFile)) return false;
+    if (!existsSync(srcFile)) return "unavailable";
 
     try {
+      if (lstatSync(dstFile, { throwIfNoEntry: false })) return "occupied";
       mkdirSync(dirname(dstFile), { recursive: true });
       renameSync(srcFile, dstFile);
-    } catch { return false; }
+    } catch { return "unavailable"; }
 
     const newEntry = parseFileEntry(entry.sourceDir, dstFile);
     if (newEntry) {
@@ -576,7 +602,7 @@ export class WikiEngine {
       this.updateBm25AfterChange(source, newEntry, normalizedOldPath);
       await this.updateVectorsAfterChange(source, newEntry, normalizedOldPath);
     }
-    return true;
+    return "moved";
   }
 
   async deleteEntry(relPath: string, sourceSelector?: string): Promise<boolean> {

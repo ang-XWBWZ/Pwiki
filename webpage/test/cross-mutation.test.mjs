@@ -88,6 +88,18 @@ test("Web and real stdio MCP compete on one base without a lost write", async t 
     const { revision } = entry.structuredContent;
     const webRead = await fetch(base + "/entry?" + new URLSearchParams({ source, path: "rules.md" }));
     assert.equal((await webRead.json()).value.contentHash, revision);
+    const created = "created-once.md";
+    const [mcpCreate, webCreate] = await Promise.all([
+      client.callTool({ name: "wiki_create_entry", arguments: { source, path: created, title: "MCP first", content: "Created via MCP" } }),
+      fetch(base + "/entries", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+        source, relPath: created, title: "Web first", content: "Created via Web",
+      }) }),
+    ]);
+    assert.equal(Number(!mcpCreate.isError) + Number(webCreate.ok), 1);
+    const createdBody = await readFile(join(dir, created), "utf8");
+    assert.match(createdBody, mcpCreate.isError ? /Created via Web/ : /Created via MCP/);
+    if (mcpCreate.isError) assert.equal(mcpCreate.structuredContent.code, "ALREADY_EXISTS");
+    else assert.equal(webCreate.status, 409);
     app.service.engine.remember({ key: "threshold", decision: "Keep the approved threshold.",
       citation: { sourceId: source, path: "rules.md", startLine: 3, endLine: 3, contentHash: revision } });
     const [mcp, web] = await Promise.all([

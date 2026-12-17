@@ -10,6 +10,16 @@ import { createHash } from "node:crypto";
 export const markdownHash = (text: string): string =>
   createHash("sha256").update(text, "utf8").digest("hex");
 
+// Offsets enclose only the fields, not either fence. Never normalize the Markdown bytes.
+export function frontmatterBounds(text: string): { start: number; end: number; eol: string } | null {
+  const open = /^\uFEFF?---[ \t]*(\r?\n)/.exec(text);
+  if (!open) return null;
+  const fence = /^---[ \t]*\r?$/gm;
+  fence.lastIndex = open[0].length;
+  const close = fence.exec(text);
+  return close ? { start: open[0].length, end: close.index, eol: open[1] } : null;
+}
+
 /**
  * 解析单个 .md 文件为 FileEntry
  * @param root     数据源根目录
@@ -25,19 +35,19 @@ export function parseFileEntry(
   try {
     const raw = text ?? readFileSync(filePath, "utf-8");
     const relPath = relative(root, filePath).replace(/\\/g, "/");
-    let title = basename(filePath, ".md");
+    let title: string | undefined;
     const tags: string[] = [];
 
     // --------------------------------------------------
     // frontmatter
     // --------------------------------------------------
-    const fmMatch = raw.match(/^---\n([\s\S]*?)\n---/);
-    if (fmMatch) {
-      for (const line of fmMatch[1].split("\n")) {
+    const fm = frontmatterBounds(raw);
+    if (fm) {
+      for (const line of raw.slice(fm.start, fm.end).split("\n")) {
         const ci = line.indexOf(":");
         if (ci < 0) continue;
         const k = line.slice(0, ci).trim();
-        const v = line.slice(ci + 1).trim().replace(/['"]/g, "");
+        const v = line.slice(ci + 1).trim().replace(/^(['"])(.*)\1$/, "$2");
         if (k === "title") title = v;
         if (k === "tags" && v.startsWith("[") && v.endsWith("]")) {
           tags.push(
@@ -54,9 +64,9 @@ export function parseFileEntry(
     // --------------------------------------------------
     // 无 frontmatter title → 回退到第一个 # 标题
     // --------------------------------------------------
-    if (!fmMatch || !raw.match(/^---\n[\s\S]*?\n---\n*\n*# /)) {
-      const h1 = raw.match(/^# (.+)$/m);
-      if (h1) title = h1[1].trim();
+    if (!title) {
+      const h1 = raw.slice(fm?.end ?? 0).match(/^# (.+)$/m);
+      title = h1?.[1].trim() || basename(filePath, ".md");
     }
 
     const finalMtime = mtime ?? statSync(filePath).mtime.toISOString();

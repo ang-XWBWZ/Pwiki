@@ -370,19 +370,21 @@ export class PwikiApiService {
     const title = request?.title === undefined ? undefined : boundedText(request.title, "title", 300);
     const tags = normalizeTags(request?.tags);
     const content = boundedText(request?.content ?? "", "content", 2_000_000);
-    const result = await this.engine.createEntry(source.path, relPath, title, tags, content);
-    if (result.startsWith("exists:")) {
-      throw new PwikiApiError("ENTRY_EXISTS", "entry already exists");
-    }
-    if (result.startsWith("source-not-found:")) {
-      throw new PwikiApiError("SOURCE_NOT_FOUND", "source was not found");
-    }
-    if (result.startsWith("invalid-path:") || result.startsWith("write-failed:")) {
-      throw new PwikiApiError("INVALID_PATH", "entry path could not be written");
-    }
-    const entry = this.readEntry(source.id, result);
-    if (!entry) throw new PwikiApiError("INTERNAL", "entry was created but could not be read", 500, true);
-    return entry;
+    return withWorkspaceWrite(async () => {
+      const result = await this.engine.createEntry(source.path, relPath, title, tags, content);
+      if (result.startsWith("exists:")) {
+        throw new PwikiApiError("ENTRY_EXISTS", "entry already exists");
+      }
+      if (result.startsWith("source-not-found:")) {
+        throw new PwikiApiError("SOURCE_NOT_FOUND", "source was not found");
+      }
+      if (result.startsWith("invalid-path:") || result.startsWith("write-failed:")) {
+        throw new PwikiApiError("INVALID_PATH", "entry path could not be written");
+      }
+      const entry = this.readEntry(source.id, result);
+      if (!entry) throw new PwikiApiError("INTERNAL", "entry was created but could not be read", 500, true);
+      return entry;
+    });
   }
 
   async modifyEntry(request: ModifyEntryRequest): Promise<ApiEntry> {
@@ -421,8 +423,12 @@ export class PwikiApiService {
     const relPath = requiredMarkdownPath(request?.relPath, "relPath");
     const newRelPath = requiredMarkdownPath(request?.newRelPath, "newRelPath");
     return this.withEntryWrite(source.id, relPath, request?.expectedContentHash, async () => {
-      if (!(await this.engine.moveEntry(relPath, newRelPath, source.id))) {
-        throw new PwikiApiError("ENTRY_NOT_FOUND", "entry could not be moved; destination may already exist");
+      const result = await this.engine.moveEntryResult(relPath, newRelPath, source.id);
+      if (result === "occupied") {
+        throw new PwikiApiError("ENTRY_EXISTS", "move destination already exists");
+      }
+      if (result !== "moved") {
+        throw new PwikiApiError("ENTRY_NOT_FOUND", "entry could not be moved");
       }
       const entry = this.readEntry(source.id, newRelPath);
       if (!entry) throw new PwikiApiError("INTERNAL", "entry was moved but could not be read", 500, true);
