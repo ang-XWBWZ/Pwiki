@@ -44,6 +44,12 @@ def main():
             print(" " * 14 + " ".join(
                 f'{i.get("caseId", i.get("case"))}={int(i["score"]["success"])}'
                 for i in sorted(group, key=lambda x: x.get("caseId", x.get("case")))))
+            for item in group:
+                if not item["score"]["success"]:
+                    missed = [k for k, ok in item["score"]["milestones"].items() if not ok]
+                    missing_answer = [k for k, ok in item["score"].get("finalChecks", {}).items() if not ok]
+                    print(f'                {item.get("caseId", item.get("case"))}: '
+                          f'missing={missed}, final={missing_answer}, stop={item["stop"]}')
         for name, treatment, control in (
             ("Skill with full descriptions", "skill", "off"),
             ("Skill with bare descriptions", "skill-bare", "bare"),
