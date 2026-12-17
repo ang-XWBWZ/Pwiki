@@ -77,6 +77,9 @@ async function api(endpoint, body) {
   if (endpoint === "chat" && response.status === 400 && /exceeds the available context size/.test(data.error)) {
     return { contextError: data.error };
   }
+  if (endpoint === "chat" && data.error === "prediction aborted, token repeat limit reached") {
+    return { repeatError: data.error };
+  }
   if (!response.ok || data.error) throw Error("Ollama " + endpoint + ": " + (data.error || response.status));
   return data;
 }
@@ -99,6 +102,10 @@ export async function dialogue({ system, prompt, infer, client }) {
     if (completion.contextError) {
       turns.push({ contextError: completion.contextError });
       return end("context_limit");
+    }
+    if (completion.repeatError) {
+      turns.push({ repeatError: completion.repeatError });
+      return end("repeat_limit");
     }
     const { message, done, done_reason, prompt_eval_count, eval_count, total_duration } = completion;
     if (!done || !done_reason || typeof message?.content !== "string") throw Error("Incomplete Ollama response");
