@@ -21,3 +21,16 @@ bash ops/keycloak-smoke/smoke.sh
 - 读令牌可读不可调用写工具；写令牌可通过实际 Pwiki 保存 M1 纪要，读令牌随后可恢复任务及原件引用。另一个可内省但不面向 Pwiki 的令牌被 Pwiki 拒绝；撤销项目 ACL 后下一次调用被拒绝。
 
 这是固定 Audience mapper 路线，不声称在 Keycloak 上验证 RFC 8707 实验开关；协议客户端的 `resource` 参数由仓库的合成 OAuth 集成另行走通。不代表已用真实手机和外网验收、生产 IdP 配置或撤销已经在执行的请求。
+
+## 三网段拟真交接
+
+```sh
+PWIKI_NETWORK_LAB=1 PWIKI_IMAGE=pwiki-mcp:local bash ops/keycloak-smoke/smoke.sh
+```
+
+在同一宿主机创建三个独立内部 Docker bridge。三个一次性 MCP SDK 客户端各只加入一个
+网段，两台固定目的地的 TCP 中继透传 TLS，服务仍留在后端网段；客户端凭临时 CA 验证 HTTPS。每个客户端重新登录同一合成账号并独立交换
+S256 授权码，不共享访问令牌、客户端状态或宿主机网络。笔记本角色读取原件并写纪要，
+手机角色读取并追加；重建网关后，另一个工作站角色以只读范围续接，验证两条纪要和当前原件引用。
+不挂真实资料，结束清理测试容器、网络和临时文件。
+三段均为本机容器，未覆盖物理手机、真实 VPN／路由器、外网或不同宿主机。

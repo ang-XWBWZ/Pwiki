@@ -9,8 +9,9 @@ const realm = "pwiki";
 const issuerBase = new URL(process.env.PWIKI_KEYCLOAK_PUBLIC);
 const issuer = new URL("/realms/" + realm, issuerBase).href;
 const resource = new URL(process.env.PWIKI_RESOURCE).href;
-assert(issuerBase.protocol === "https:" && issuerBase.hostname === "127.0.0.1");
-assert(new URL(resource).protocol === "https:" && new URL(resource).hostname === "127.0.0.1");
+const segmented = process.env.PWIKI_NETWORK_LAB === "1";
+assert(issuerBase.protocol === "https:" && issuerBase.hostname === (segmented ? "keycloak" : "127.0.0.1"));
+assert(new URL(resource).protocol === "https:" && new URL(resource).hostname === (segmented ? "pwiki" : "127.0.0.1"));
 const fixture = process.env.PWIKI_KC_FIXTURE;
 const privateDir = process.env.PWIKI_PRIVATE_DIR;
 const introspector = "pwiki-introspection";
@@ -55,6 +56,7 @@ async function prepare() {
   const password = randomBytes(24).toString("hex");
   await writeFile(secretPath, secret + "\n", { mode: 0o600 });
   await writeFile(passwordPath, password + "\n", { mode: 0o600 });
+  const subject = randomUUID();
   await writeJson(join(fixture, "realm.json"), {
     realm, enabled: true, sslRequired: "all", accessTokenLifespan: 300,
     registrationAllowed: false, resetPasswordAllowed: false,
@@ -71,7 +73,7 @@ async function prepare() {
       },
     ],
     users: [{
-      id: randomUUID(), username, enabled: true, emailVerified: true,
+      id: subject, username, enabled: true, emailVerified: true,
       firstName: "Fixture", lastName: "User", email: "fixture@example.invalid",
       credentials: [{ type: "password", value: password, temporary: false }], requiredActions: [],
     }],
@@ -86,7 +88,7 @@ async function prepare() {
     accessFile: "/etc/pwiki/access.json",
     projects: [{ id: "demo", sourcePath: "/srv/pwiki/sources/project", dataDir: "/srv/pwiki/state/project" }],
   });
-  await writeJson(aclPath, { grants: [] });
+  await writeJson(aclPath, { grants: segmented ? [{ subject, projectId: "demo", role: "write", author: "Network Fixture" }] : [] });
 }
 function configureUrl(raw, origin = issuerBase.origin) {
   const url = new URL(raw, origin);
@@ -260,6 +262,58 @@ async function verify() {
   console.log("Keycloak 26.8.3 smoke passed: S256 auth code, TLS introspection, audience and scope isolation, M1 handoff, ACL revocation.");
 }
 
+async function handoff(stage) {
+  assert(segmented);
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
+  const password = (await readFile(passwordPath, "utf8")).trim();
+  const metadata = await tryReady(issuer + "/.well-known/openid-configuration", "Keycloak realm");
+  assert.equal(metadata.issuer, issuer);
+  const prm = await tryReady(new URL("/.well-known/oauth-protected-resource/mcp", resource), "Pwiki resource");
+  assert.equal(prm.resource, resource);
+  assert.deepEqual(prm.authorization_servers, [issuer]);
+  const writer = stage !== "resume";
+  const token = await codeToken(metadata, regularClient, writer ? "pwiki:read pwiki:write" : "pwiki:read", password);
+  const client = new Client({ name: "lab-" + stage, version: "1" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(resource), {
+    requestInit: { headers: { authorization: "Bearer " + token } },
+  }));
+  try {
+    const call = async (name, args = {}) => {
+      const r = await client.callTool({ name, arguments: args });
+      assert(!r.isError && r.structuredContent);
+      return r.structuredContent;
+    };
+    const status = await call("wiki_status");
+    assert.equal(status.capabilities.checkpoints, writer);
+    const taskId = "network-lab-handoff";
+    const common = { taskId, authorization: "user", title: "Distributed handoff" };
+    if (stage === "write") {
+      const entry = await call("wiki_read_entry", { path: "sample.md" });
+      assert.match(entry.content, /BlueJay/);
+      assert((await call("wiki_checkpoint", { ...common, id: "laptop", next: "Confirm source on phone", references: [entry.reference] })).saved);
+    } else if (stage === "append") {
+      const { checkpoint } = await call("wiki_context", { taskId });
+      assert.equal(checkpoint.id, "laptop");
+      assert.equal(checkpoint.state, "unchanged");
+      const entry = await call("wiki_read_entry", { path: "sample.md" });
+      assert.match(entry.content, /BlueJay/);
+      assert((await call("wiki_checkpoint", { ...common, id: "phone", previousId: "laptop", next: "Resume on second workstation", references: [entry.reference] })).saved);
+    } else {
+      assert.equal(stage, "resume");
+      const { checkpoint } = await call("wiki_context", { taskId });
+      assert.equal(checkpoint.id, "phone");
+      assert.equal(checkpoint.next, "Resume on second workstation");
+      assert.equal(checkpoint.state, "unchanged");
+      assert.equal((await call("wiki_minutes", { taskId })).total, 2);
+      assert(!(await client.listTools()).tools.some(tool => tool.name === "wiki_checkpoint"));
+    }
+    console.log(stage + ": TLS, fresh S256 authorization and MCP handoff passed");
+  } finally {
+    await client.close();
+  }
+}
 if (process.argv[2] === "prepare") await prepare();
 else if (process.argv[2] === "verify") await verify();
+else if (["write", "append", "resume"].includes(process.argv[2])) await handoff(process.argv[2]);
 else throw new Error("Use the smoke.sh launcher.");

@@ -19,7 +19,11 @@ fi
 
 fixture=$(mktemp -d)
 project="pwiki-keycloak-smoke-$(basename -- "$fixture" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9')"
-compose() { docker compose -p "$project" -f deploy/compose.yml -f ops/keycloak-smoke/compose.override.yml "$@"; }
+compose_ext=()
+if [[ "${PWIKI_NETWORK_LAB:-0}" == 1 ]]; then
+    compose_ext=(-f ops/keycloak-smoke/networks.override.yml)
+fi
+compose() { docker compose -p "$project" -f deploy/compose.yml -f ops/keycloak-smoke/compose.override.yml "${compose_ext[@]}" "$@"; }
 cleanup() {
     local status=$?
     if ((status != 0)); then compose ps >&2 || true; fi
@@ -39,6 +43,9 @@ PY
 export PWIKI_HOST_PORT PWIKI_KEYCLOAK_PORT
 export PWIKI_KEYCLOAK_PUBLIC="https://127.0.0.1:$PWIKI_KEYCLOAK_PORT"
 export PWIKI_RESOURCE="https://127.0.0.1:$PWIKI_HOST_PORT/mcp"
+if [[ "${PWIKI_NETWORK_LAB:-0}" == 1 ]]; then
+    export PWIKI_NETWORK_LAB=1 PWIKI_RESOURCE=https://pwiki:8443/mcp PWIKI_KEYCLOAK_PUBLIC=https://keycloak:8443
+fi
 export PWIKI_KC_FIXTURE="$fixture/keycloak"
 export PWIKI_PRIVATE_DIR="$fixture/pwiki" PWIKI_SOURCE_DIR="$fixture/sources" PWIKI_DATA_DIR="$fixture/state"
 export PWIKI_CONTAINER_EXTRA_CA=/etc/pwiki/ca.pem
@@ -56,7 +63,7 @@ issue_cert() {
         -in "$dir/server.csr" -out "$dir/server.crt" -days 1 -sha256 -extfile "$dir/server.ext" >/dev/null 2>&1
 }
 issue_cert "$PWIKI_KC_FIXTURE" keycloak 'IP:127.0.0.1,DNS:keycloak'
-issue_cert "$PWIKI_PRIVATE_DIR" 127.0.0.1 'IP:127.0.0.1'
+issue_cert "$PWIKI_PRIVATE_DIR" 127.0.0.1 'IP:127.0.0.1,DNS:pwiki'
 cp -- "$fixture/ca.pem" "$PWIKI_PRIVATE_DIR/ca.pem"
 printf '# Sample\n\nPrivate BlueJay fixture.\n' > "$PWIKI_SOURCE_DIR/project/sample.md"
 
@@ -68,4 +75,23 @@ compose config -q
 compose up -d --no-build
 test "$(compose port pwiki 8443)" = "127.0.0.1:$PWIKI_HOST_PORT"
 test "$(compose port keycloak 8443)" = "127.0.0.1:$PWIKI_KEYCLOAK_PORT"
-NODE_EXTRA_CA_CERTS="$fixture/ca.pem" node ops/keycloak-smoke/check.mjs verify
+if [[ "${PWIKI_NETWORK_LAB:-0}" != 1 ]]; then
+    NODE_EXTRA_CA_CERTS="$fixture/ca.pem" node ops/keycloak-smoke/check.mjs verify
+    exit
+fi
+client() {
+    local network="$1" stage="$2"
+    docker run --rm --network "${project}_${network}" --read-only --cap-drop ALL \
+        --user "$PWIKI_UID:$PWIKI_GID" --security-opt no-new-privileges \
+        --mount "type=bind,source=$PWD/ops/keycloak-smoke/check.mjs,target=/opt/pwiki/lab-client.mjs,readonly" \
+        --mount "type=bind,source=$fixture/ca.pem,target=/fixture/ca.pem,readonly" \
+        --mount "type=bind,source=$PWIKI_KC_FIXTURE/password,target=/fixture/password,readonly" \
+        -e NODE_EXTRA_CA_CERTS=/fixture/ca.pem -e PWIKI_KC_FIXTURE=/fixture -e PWIKI_PRIVATE_DIR=/fixture \
+        -e PWIKI_NETWORK_LAB -e PWIKI_RESOURCE -e PWIKI_KEYCLOAK_PUBLIC \
+        --entrypoint node "$PWIKI_IMAGE" /opt/pwiki/lab-client.mjs "$stage"
+}
+client laptop write
+client phone append
+compose up -d --no-build --force-recreate --no-deps pwiki
+client workstation resume
+echo "Segmented network handoff passed: three isolated client segments, distinct fresh logins, and gateway recreation."

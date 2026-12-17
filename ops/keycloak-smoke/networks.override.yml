@@ -1,0 +1,34 @@
+x-relay: &relay
+  image: ${PWIKI_IMAGE:-pwiki-mcp:local}
+  pull_policy: never
+  user: "${PWIKI_UID}:${PWIKI_GID}"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  entrypoint: [node, /relay.mjs]
+  volumes:
+    - ../ops/keycloak-smoke/relay.mjs:/relay.mjs:ro
+services:
+  mcp-relay:
+    <<: *relay
+    command: [pwiki]
+    networks:
+      pwiki: {}
+      laptop: {aliases: [pwiki]}
+      phone: {aliases: [pwiki]}
+      workstation: {aliases: [pwiki]}
+  issuer-relay:
+    <<: *relay
+    command: [keycloak]
+    networks:
+      pwiki: {}
+      laptop: {aliases: [keycloak]}
+      phone: {aliases: [keycloak]}
+      workstation: {aliases: [keycloak]}
+networks:
+  laptop:
+    internal: true
+  phone:
+    internal: true
+  workstation:
+    internal: true
