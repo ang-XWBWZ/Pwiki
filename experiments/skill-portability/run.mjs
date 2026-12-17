@@ -47,7 +47,7 @@ function instructions(menu, withSkill) {
   return { system, systemHash: hash(system), schemaHash: hash(menu), skillHash: docs ? hash(docs) : null };
 }
 
-async function session(root, run) {
+export async function session(root, run) {
   const project = join(root, "project");
   const client = new Client({ name: "trial", version: "1" });
   const transport = new StdioClientTransport({
