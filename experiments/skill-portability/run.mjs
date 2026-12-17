@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
+import { outputFormat } from "./structured.mjs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
@@ -133,14 +134,12 @@ export async function dialogue({ system, prompt, infer, client }) {
 async function main([file, model, caseId, condition, seedArg = "21115", ...extra]) {
   const { TASKS, prepare } = await import("./fixtures.mjs");
   const seed = Number(seedArg);
-  if (!file || !TASKS.includes(caseId) || !["off", "skill", "bare", "skill-bare", "short"].includes(condition)
+  if (!file || !TASKS.includes(caseId) || !["off", "skill", "bare", "skill-bare", "short", "short-envelope", "short-typed"].includes(condition)
     || extra.length || !Number.isSafeInteger(seed) || seed < 0) {
-    throw Error("Usage: node run.mjs OUT_JSON MODEL CASE_ID off|skill|bare|skill-bare|short [SEED]");
+    throw Error("Usage: node run.mjs OUT_JSON MODEL CASE_ID off|skill|bare|skill-bare|short|short-envelope|short-typed [SEED]");
   }
   const meta = await localModel(model);
   const options = { seed, num_ctx: 12288, num_predict: 384, temperature: 0 };
-  const config = { model, options, stream: false, format: "json", truncate: false };
-  const infer = messages => api("chat", { ...config, messages });
   // Atomic mkdir: never reuse or clean up a preexisting directory.
   const parent = process.env.PWIKI_TRIAL_PARENT;
   const root = parent ? resolve(parent, "cell") : mkdtempSync(join(tmpdir(), "pwiki-trial-"));
@@ -152,11 +151,14 @@ async function main([file, model, caseId, condition, seedArg = "21115", ...extra
       const { tools, nextCursor } = await client.listTools();
       if (nextCursor) throw Error("Unexpected paginated tool list");
       const menu = discovery(tools, condition.endsWith("bare"));
-      const spec = instructions(menu, condition.startsWith("skill") || condition === "short", condition === "short");
-      return { ...spec, ...await dialogue({ system: spec.system, prompt, infer, client }) };
+      const entryOnly = condition.startsWith("short");
+      const spec = instructions(menu, condition.startsWith("skill") || entryOnly, entryOnly);
+      const config = { model, options, stream: false, format: outputFormat(condition, menu), truncate: false };
+      const infer = messages => api("chat", { ...config, messages });
+      return { config, ...spec, ...await dialogue({ system: spec.system, prompt, infer, client }) };
     });
     const result = await session(root, ({ call }) => score({ call, trace: trial.trace, final: trial.final }));
-    const row = { model, caseId, condition, seed, ...meta, config, maxTurns, prompt, ...trial, score: result };
+    const row = { model, caseId, condition, seed, ...meta, maxTurns, prompt, ...trial, score: result };
     writeFileSync(file, JSON.stringify(row, null, 2) + "\n", { mode: 0o600, flag: "wx" });
   } finally {
     rmSync(root, { recursive: true, force: true });
