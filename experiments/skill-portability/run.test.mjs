@@ -39,6 +39,7 @@ test("no dispatch or retry on malformed, unknown, disallowed or truncated reques
     ['{"name":"wiki_status"}', "invalid_action"],
     [{ done: true, done_reason: "length", message: { content: '{"final":"partial"}' } }, "generation_limit"],
     [{ contextError: "exceeds the available context size" }, "context_limit"],
+    [{ repeatError: "prediction aborted, token repeat limit reached" }, "repeat_limit"],
   ]) {
     const f = replay([raw]);
     const result = await f.run();
