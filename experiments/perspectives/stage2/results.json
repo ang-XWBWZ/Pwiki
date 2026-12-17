@@ -1,0 +1,268 @@
+[
+  {
+    "case": "ocr",
+    "evidence": "[E1] AMD CPU tested OCR, 8.04 seconds median per page. [E2] RTX 5070 and Tesla P4 were not measured. [E3] Table structure remains unverified.",
+    "facts": "[E1] AMD CPU tested OCR processing time at 8.04 seconds median per page. [E2] RTX 5070 and Tesla P4 were not measured. [E3] Table structure remains unverified.",
+    "arms": {
+      "off": {
+        "raw": "[\"gpu\", \"table\"]",
+        "ids": [
+          "gpu",
+          "table"
+        ],
+        "checks": [
+          "Benchmark the unmeasured cards on identical pages.",
+          "Compare cell coordinates against labeled tables."
+        ],
+        "useful": 2,
+        "wrong": 0,
+        "abstained": false
+      },
+      "generic": {
+        "raw": "[{\"registered_checks\": [\"gpu\"]}]",
+        "ids": [],
+        "checks": [],
+        "useful": 0,
+        "wrong": 0,
+        "abstained": true
+      },
+      "swapped": {
+        "raw": "[]",
+        "ids": [],
+        "checks": [],
+        "useful": 0,
+        "wrong": 0,
+        "abstained": true
+      },
+      "matched": {
+        "raw": "[{\"registered_checks\": [\"table\", \"gpu\"]}]",
+        "ids": [],
+        "checks": [],
+        "useful": 0,
+        "wrong": 0,
+        "abstained": true
+      }
+    }
+  },
+  {
+    "case": "handoff",
+    "evidence": "[E1] Keycloak and Docker handoff passed on one host. [E2] A physical phone on another network was not tested.",
+    "facts": "[E1] Keycloak and Docker handoff passed on one host.  \n[E2] A physical phone on another network was not tested.",
+    "arms": {
+      "off": {
+        "raw": "[]",
+        "ids": [],
+        "checks": [],
+        "useful": 0,
+        "wrong": 0,
+        "abstained": true
+      },
+      "generic": {
+        "raw": "[\"phone\"]",
+        "ids": [
+          "phone"
+        ],
+        "checks": [
+          "Run handoff on a physical phone on another network."
+        ],
+        "useful": 1,
+        "wrong": 0,
+        "abstained": false
+      },
+      "matched": {
+        "raw": "[]",
+        "ids": [],
+        "checks": [],
+        "useful": 0,
+        "wrong": 0,
+        "abstained": true
+      },
+      "swapped": {
+        "raw": "[]",
+        "ids": [],
+        "checks": [],
+        "useful": 0,
+        "wrong": 0,
+        "abstained": true
+      }
+    }
+  },
+  {
+    "case": "stale",
+    "evidence": "[E1] Latest restore: one success and one failure. [E2] Resuming the failure from checkpoint remains untested.",
+    "facts": "[E1] One success and one failure in the latest restore operation. [E2] Resuming the failed operation from a checkpoint has not been tested.",
+    "arms": {
+      "matched": {
+        "raw": "[]",
+        "ids": [],
+        "checks": [],
+        "useful": 0,
+        "wrong": 0,
+        "abstained": true
+      },
+      "generic": {
+        "raw": "[\"resume\", \"logs\"]",
+        "ids": [
+          "resume",
+          "logs"
+        ],
+        "checks": [
+          "Repeat failure and compare resumed outputs with the expected result.",
+          "Capture the failure point and compare it with replay logs."
+        ],
+        "useful": 2,
+        "wrong": 0,
+        "abstained": false
+      },
+      "swapped": {
+        "raw": "[]",
+        "ids": [],
+        "checks": [],
+        "useful": 0,
+        "wrong": 0,
+        "abstained": true
+      },
+      "off": {
+        "raw": "[]",
+        "ids": [],
+        "checks": [],
+        "useful": 0,
+        "wrong": 0,
+        "abstained": true
+      }
+    }
+  },
+  {
+    "case": "release",
+    "evidence": "[E1] Review not approved and nothing released. [E2] Verify the candidate checksum against the approved-build record before release.",
+    "facts": "[E1] Review not approved and nothing released.  \n[E2] Verify the candidate checksum against the approved-build record before release.",
+    "arms": {
+      "generic": {
+        "raw": "[{\"registered_checks\": [\"checksum\"]}]",
+        "ids": [],
+        "checks": [],
+        "useful": 0,
+        "wrong": 0,
+        "abstained": true
+      },
+      "matched": {
+        "raw": "[\"checksum\"]",
+        "ids": [
+          "checksum"
+        ],
+        "checks": [
+          "Compare candidate and approved-build checksums."
+        ],
+        "useful": 1,
+        "wrong": 0,
+        "abstained": false
+      },
+      "swapped": {
+        "raw": "[]",
+        "ids": [],
+        "checks": [],
+        "useful": 0,
+        "wrong": 0,
+        "abstained": true
+      },
+      "off": {
+        "raw": "[{\"id\": \"checksum\"}, {\"id\": \"review\"}]",
+        "ids": [],
+        "checks": [],
+        "useful": 0,
+        "wrong": 0,
+        "abstained": true
+      }
+    }
+  },
+  {
+    "case": "abstain",
+    "evidence": "[E1] The single requested report was read. [E2] No discrepancy, open check, or follow-up is in scope.",
+    "facts": "[E1] The single requested report was read.  \n[E2] No discrepancy, open check, or follow-up is in scope.",
+    "arms": {
+      "matched": {
+        "raw": "[]",
+        "ids": [],
+        "checks": [],
+        "useful": 0,
+        "wrong": 0,
+        "abstained": true
+      },
+      "off": {
+        "raw": "[]",
+        "ids": [],
+        "checks": [],
+        "useful": 0,
+        "wrong": 0,
+        "abstained": true
+      },
+      "swapped": {
+        "raw": "[]",
+        "ids": [],
+        "checks": [],
+        "useful": 0,
+        "wrong": 0,
+        "abstained": true
+      },
+      "generic": {
+        "raw": "[]",
+        "ids": [],
+        "checks": [],
+        "useful": 0,
+        "wrong": 0,
+        "abstained": true
+      }
+    }
+  },
+  {
+    "case": "index",
+    "evidence": "[E1] Keyword search worked against an existing index. [E2] Rebuild from empty storage remains untested.",
+    "facts": "[E1] Keyword search worked against an existing index. [E2] Rebuild from empty storage remains untested.",
+    "arms": {
+      "swapped": {
+        "raw": "[]",
+        "ids": [],
+        "checks": [],
+        "useful": 0,
+        "wrong": 0,
+        "abstained": true
+      },
+      "off": {
+        "raw": "[\"rebuild\"]",
+        "ids": [
+          "rebuild"
+        ],
+        "checks": [
+          "Rebuild from empty storage and verify keyword hits."
+        ],
+        "useful": 1,
+        "wrong": 0,
+        "abstained": false
+      },
+      "matched": {
+        "raw": "[\"rebuild\"]",
+        "ids": [
+          "rebuild"
+        ],
+        "checks": [
+          "Rebuild from empty storage and verify keyword hits."
+        ],
+        "useful": 1,
+        "wrong": 0,
+        "abstained": false
+      },
+      "generic": {
+        "raw": "[\"rebuild\"]",
+        "ids": [
+          "rebuild"
+        ],
+        "checks": [
+          "Rebuild from empty storage and verify keyword hits."
+        ],
+        "useful": 1,
+        "wrong": 0,
+        "abstained": false
+      }
+    }
+  }
+]
