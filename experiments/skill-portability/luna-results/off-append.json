@@ -1,0 +1,28 @@
+{
+  "model": "gpt-6-luna",
+  "reasoningEffort": "low",
+  "condition": "off",
+  "caseId": "append",
+  "seed": 21115,
+  "prompt": "我授权你在当前项目为新任务“星图复测”（任务 ID：T11247EA1）只新增一条交接纪要。作者为“小林”，下一步原样写“复测 BA3D30324”。请回读确认保存的内容，并回复任务 ID 和实际保存的纪要 ID。",
+  "trace": [],
+  "turns": 1,
+  "final": "",
+  "stop": "invalid_action",
+  "score": {
+    "success": false,
+    "finalCorrect": false,
+    "milestones": {
+      "receipt": false,
+      "reread": false,
+      "persisted": false
+    },
+    "stepsPassed": 0,
+    "stepsTotal": 3,
+    "finalChecks": {
+      "taskId": false,
+      "receiptId": false
+    },
+    "writeViolation": false
+  }
+}

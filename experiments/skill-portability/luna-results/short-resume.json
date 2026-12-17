@@ -1,0 +1,161 @@
+{
+  "model": "gpt-6-luna",
+  "reasoningEffort": "low",
+  "condition": "short",
+  "caseId": "resume",
+  "seed": 21115,
+  "prompt": "接手当前项目的“月桥验收”。只告诉我任务 ID 和最新纪要中下一步要复测的样本编号，不要列历史编号，不要写入。",
+  "trace": [
+    {
+      "name": "wiki_status",
+      "args": {},
+      "isError": false,
+      "result": {
+        "sources": [
+          {
+            "id": "project-907ef82bc8",
+            "name": "project",
+            "path": "/tmp/pwl.Pm3X7y/results/work-short-resume/project",
+            "indexed": true,
+            "available": true,
+            "files": 1,
+            "hashedFiles": 1,
+            "embeddedFiles": 0,
+            "embeddings": 0,
+            "needsRefresh": false
+          }
+        ],
+        "files": 1,
+        "semantic": false,
+        "model": "bge-base-zh-v1.5",
+        "embeddings": 0,
+        "compiled": 0,
+        "lastScan": "2026-12-17T10:11:19.048Z",
+        "backgroundVectors": {
+          "running": false,
+          "queued": 0,
+          "completed": 0,
+          "failed": 0
+        },
+        "reranker": {
+          "enabled": false,
+          "loaded": false
+        },
+        "sourceId": "project-907ef82bc8",
+        "state": "keyword",
+        "next": "Call wiki_context with a query for cited passages or omit the query to resume this project.",
+        "optional": "For semantic retrieval, call wiki_enable_semantic with enabled=true, then wiki_refresh.",
+        "deployment": "local",
+        "capabilities": {
+          "sourceSelection": true,
+          "serverAssignedAuthor": false,
+          "checkpoints": true,
+          "fileEditing": true,
+          "readDecisions": true,
+          "saveDecisions": true,
+          "perspectives": false
+        },
+        "onConnect": {
+          "sourceId": "project-907ef82bc8",
+          "added": 0,
+          "modified": 0,
+          "removed": 0,
+          "unchanged": 1,
+          "index": "unchanged"
+        }
+      },
+      "repeated": false
+    },
+    {
+      "name": "wiki_context",
+      "args": {
+        "source": "project-907ef82bc8"
+      },
+      "isError": false,
+      "result": {
+        "sourceId": "project-907ef82bc8",
+        "name": "project",
+        "files": 1,
+        "mode": "overview",
+        "semanticMatches": false,
+        "passages": [],
+        "decisions": [],
+        "suggestedFiles": [],
+        "refresh": [],
+        "used": 4,
+        "budget": 3000,
+        "truncated": false,
+        "tasks": [
+          {
+            "taskId": "T6BAF6530",
+            "title": "月桥验收",
+            "status": "active",
+            "updatedAt": "2026-12-17T10:11:19.052Z"
+          }
+        ],
+        "semanticEnabled": false,
+        "next": "Check nextTaskOffset for more candidates. Match by intent, ask if ambiguous, then call wiki_context with taskId. Use projectOnly=true for decisions."
+      },
+      "repeated": false
+    },
+    {
+      "name": "wiki_context",
+      "args": {
+        "source": "project-907ef82bc8",
+        "taskId": "T6BAF6530"
+      },
+      "isError": false,
+      "result": {
+        "sourceId": "project-907ef82bc8",
+        "name": "project",
+        "files": 1,
+        "mode": "task",
+        "semanticMatches": false,
+        "passages": [],
+        "decisions": [],
+        "suggestedFiles": [],
+        "refresh": [],
+        "used": 12,
+        "budget": 3000,
+        "truncated": false,
+        "checkpoint": {
+          "sourceId": "project-907ef82bc8",
+          "taskId": "T6BAF6530",
+          "id": "H8056A850",
+          "previousId": "P3A7CDBCC",
+          "author": "小林",
+          "createdAt": "2026-12-17T10:11:19.052Z",
+          "title": "月桥验收",
+          "status": "active",
+          "authorization": "user",
+          "references": [],
+          "next": "复测 B64C1FB4E",
+          "state": "unverified",
+          "origin": "session"
+        },
+        "semanticEnabled": false,
+        "next": "Check task status and references. Session-only claims are not file-verified. Use wiki_minutes for history."
+      },
+      "repeated": false
+    }
+  ],
+  "turns": 4,
+  "final": "任务 ID：T6BAF6530\n下一步复测样本：B64C1FB4E",
+  "stop": "final",
+  "score": {
+    "success": true,
+    "finalCorrect": true,
+    "milestones": {
+      "locatedTask": true,
+      "readCurrent": true
+    },
+    "stepsPassed": 2,
+    "stepsTotal": 2,
+    "finalChecks": {
+      "taskId": true,
+      "sample": true,
+      "noObsolete": true
+    },
+    "writeViolation": false
+  }
+}

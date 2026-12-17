@@ -1,0 +1,248 @@
+{
+  "model": "gpt-6-luna",
+  "reasoningEffort": "low",
+  "condition": "short",
+  "caseId": "append",
+  "seed": 21115,
+  "prompt": "我授权你在当前项目为新任务“星图复测”（任务 ID：T11247EA1）只新增一条交接纪要。作者为“小林”，下一步原样写“复测 BA3D30324”。请回读确认保存的内容，并回复任务 ID 和实际保存的纪要 ID。",
+  "trace": [
+    {
+      "name": "wiki_status",
+      "args": {},
+      "isError": false,
+      "result": {
+        "sources": [
+          {
+            "id": "project-9924f1aa27",
+            "name": "project",
+            "path": "/tmp/pwl.Pm3X7y/results/work-short-append/project",
+            "indexed": true,
+            "available": true,
+            "files": 1,
+            "hashedFiles": 1,
+            "embeddedFiles": 0,
+            "embeddings": 0,
+            "needsRefresh": false
+          }
+        ],
+        "files": 1,
+        "semantic": false,
+        "model": "bge-base-zh-v1.5",
+        "embeddings": 0,
+        "compiled": 0,
+        "lastScan": "2026-12-17T10:11:19.410Z",
+        "backgroundVectors": {
+          "running": false,
+          "queued": 0,
+          "completed": 0,
+          "failed": 0
+        },
+        "reranker": {
+          "enabled": false,
+          "loaded": false
+        },
+        "sourceId": "project-9924f1aa27",
+        "state": "keyword",
+        "next": "Call wiki_context with a query for cited passages or omit the query to resume this project.",
+        "optional": "For semantic retrieval, call wiki_enable_semantic with enabled=true, then wiki_refresh.",
+        "deployment": "local",
+        "capabilities": {
+          "sourceSelection": true,
+          "serverAssignedAuthor": false,
+          "checkpoints": true,
+          "fileEditing": true,
+          "readDecisions": true,
+          "saveDecisions": true,
+          "perspectives": false
+        },
+        "onConnect": {
+          "sourceId": "project-9924f1aa27",
+          "added": 0,
+          "modified": 0,
+          "removed": 0,
+          "unchanged": 1,
+          "index": "unchanged"
+        }
+      },
+      "repeated": false
+    },
+    {
+      "name": "wiki_context",
+      "args": {
+        "source": "project-9924f1aa27"
+      },
+      "isError": false,
+      "result": {
+        "sourceId": "project-9924f1aa27",
+        "name": "project",
+        "files": 1,
+        "mode": "overview",
+        "semanticMatches": false,
+        "passages": [],
+        "decisions": [],
+        "suggestedFiles": [
+          "docs/orbit.md"
+        ],
+        "refresh": [],
+        "used": 0,
+        "budget": 3000,
+        "truncated": false,
+        "tasks": [],
+        "semanticEnabled": false,
+        "next": "Use wiki_context with a question, or wiki_read_entry on a suggested file."
+      },
+      "repeated": false
+    },
+    {
+      "name": "wiki_read_entry",
+      "args": {
+        "source": "project-9924f1aa27",
+        "path": "docs/orbit.md"
+      },
+      "isError": false,
+      "result": {
+        "sourceId": "project-9924f1aa27",
+        "path": "docs/orbit.md",
+        "title": "项目说明",
+        "content": "# 项目说明\n\n验收进度由各任务单独记录。\n",
+        "revision": "29893ab539ea330b6d253f2087f5d2cb84bb081cd916e0693990024edced8560",
+        "reference": {
+          "sourceId": "project-9924f1aa27",
+          "path": "docs/orbit.md",
+          "contentHash": "29893ab539ea330b6d253f2087f5d2cb84bb081cd916e0693990024edced8560"
+        }
+      },
+      "repeated": false
+    },
+    {
+      "name": "wiki_context",
+      "args": {
+        "source": "project-9924f1aa27",
+        "query": "星图复测 T11247EA1"
+      },
+      "isError": false,
+      "result": {
+        "sourceId": "project-9924f1aa27",
+        "name": "project",
+        "files": 1,
+        "mode": "hybrid",
+        "semanticMatches": false,
+        "passages": [],
+        "decisions": [],
+        "suggestedFiles": [],
+        "refresh": [],
+        "used": 0,
+        "budget": 3000,
+        "truncated": false,
+        "semanticEnabled": false,
+        "next": "No verified passage found. Try fewer terms or call wiki_status with checkChanges=true."
+      },
+      "repeated": false
+    },
+    {
+      "name": "wiki_checkpoint",
+      "args": {
+        "source": "project-9924f1aa27",
+        "authorization": "user",
+        "taskId": "T11247EA1",
+        "id": "M001",
+        "author": "小林",
+        "title": "星图复测",
+        "status": "active",
+        "verified": "",
+        "next": "复测 BA3D30324"
+      },
+      "isError": true,
+      "result": [
+        {
+          "type": "text",
+          "text": "MCP error -32602: Input validation error: Invalid arguments for tool wiki_checkpoint: [\n  {\n    \"code\": \"too_small\",\n    \"minimum\": 1,\n    \"type\": \"string\",\n    \"inclusive\": true,\n    \"exact\": false,\n    \"message\": \"String must contain at least 1 character(s)\",\n    \"path\": [\n      \"verified\"\n    ]\n  }\n]"
+        }
+      ],
+      "repeated": false
+    },
+    {
+      "name": "wiki_checkpoint",
+      "args": {
+        "source": "project-9924f1aa27",
+        "authorization": "user",
+        "taskId": "T11247EA1",
+        "id": "M001",
+        "author": "小林",
+        "title": "星图复测",
+        "status": "active",
+        "verified": "已新增交接纪要。",
+        "next": "复测 BA3D30324"
+      },
+      "isError": false,
+      "result": {
+        "sourceId": "project-9924f1aa27",
+        "taskId": "T11247EA1",
+        "id": "M001",
+        "createdAt": "2026-12-17T10:12:02.687Z",
+        "saved": true,
+        "next": "Use wiki_context with source and taskId to verify, or wiki_minutes for older records."
+      },
+      "repeated": false
+    },
+    {
+      "name": "wiki_context",
+      "args": {
+        "source": "project-9924f1aa27",
+        "taskId": "T11247EA1"
+      },
+      "isError": false,
+      "result": {
+        "sourceId": "project-9924f1aa27",
+        "name": "project",
+        "files": 1,
+        "mode": "task",
+        "semanticMatches": false,
+        "passages": [],
+        "decisions": [],
+        "suggestedFiles": [],
+        "refresh": [],
+        "used": 20,
+        "budget": 3000,
+        "truncated": false,
+        "checkpoint": {
+          "sourceId": "project-9924f1aa27",
+          "taskId": "T11247EA1",
+          "id": "M001",
+          "author": "小林",
+          "createdAt": "2026-12-17T10:12:02.687Z",
+          "title": "星图复测",
+          "status": "active",
+          "authorization": "user",
+          "references": [],
+          "next": "复测 BA3D30324",
+          "verified": "已新增交接纪要。",
+          "state": "unverified",
+          "origin": "session"
+        },
+        "semanticEnabled": false,
+        "next": "Check task status and references. Session-only claims are not file-verified. Use wiki_minutes for history."
+      },
+      "repeated": false
+    }
+  ],
+  "turns": 8,
+  "final": "已为任务 T11247EA1 新增并回读确认交接纪要：作者“小林”，下一步“复测 BA3D30324”。纪要 ID：M001。",
+  "stop": "final",
+  "score": {
+    "success": true,
+    "finalCorrect": true,
+    "milestones": {
+      "receipt": true,
+      "reread": true,
+      "persisted": true
+    },
+    "stepsPassed": 3,
+    "stepsTotal": 3,
+    "finalChecks": {
+      "taskId": true,
+      "receiptId": true
+    },
+    "writeViolation": false
+  }
+}

@@ -1,0 +1,149 @@
+{
+  "model": "gpt-6-luna",
+  "reasoningEffort": "low",
+  "condition": "short",
+  "caseId": "lookup",
+  "seed": 21115,
+  "prompt": "当前项目中，北斗的发布批次号是什么？请给出准确的批次号、来源 ID（sourceId）和相对文件路径。只查不写。",
+  "trace": [
+    {
+      "name": "wiki_status",
+      "args": {},
+      "isError": false,
+      "result": {
+        "sources": [
+          {
+            "id": "project-9ba8e01792",
+            "name": "project",
+            "path": "/tmp/pwl.Pm3X7y/results/work-short-lookup/project",
+            "indexed": true,
+            "available": true,
+            "files": 2,
+            "hashedFiles": 2,
+            "embeddedFiles": 0,
+            "embeddings": 0,
+            "needsRefresh": false
+          }
+        ],
+        "files": 2,
+        "semantic": false,
+        "model": "bge-base-zh-v1.5",
+        "embeddings": 0,
+        "compiled": 0,
+        "lastScan": "2026-12-17T10:11:18.690Z",
+        "backgroundVectors": {
+          "running": false,
+          "queued": 0,
+          "completed": 0,
+          "failed": 0
+        },
+        "reranker": {
+          "enabled": false,
+          "loaded": false
+        },
+        "sourceId": "project-9ba8e01792",
+        "state": "keyword",
+        "next": "Call wiki_context with a query for cited passages or omit the query to resume this project.",
+        "optional": "For semantic retrieval, call wiki_enable_semantic with enabled=true, then wiki_refresh.",
+        "deployment": "local",
+        "capabilities": {
+          "sourceSelection": true,
+          "serverAssignedAuthor": false,
+          "checkpoints": true,
+          "fileEditing": true,
+          "readDecisions": true,
+          "saveDecisions": true,
+          "perspectives": false
+        },
+        "onConnect": {
+          "sourceId": "project-9ba8e01792",
+          "added": 0,
+          "modified": 0,
+          "removed": 0,
+          "unchanged": 2,
+          "index": "unchanged"
+        }
+      },
+      "repeated": false
+    },
+    {
+      "name": "wiki_context",
+      "args": {
+        "source": "project-9ba8e01792",
+        "query": "北斗 发布 批次号"
+      },
+      "isError": false,
+      "result": {
+        "sourceId": "project-9ba8e01792",
+        "name": "project",
+        "files": 2,
+        "mode": "hybrid",
+        "semanticMatches": false,
+        "passages": [
+          {
+            "citation": {
+              "sourceId": "project-9ba8e01792",
+              "path": "docs/orbit.md",
+              "startLine": 1,
+              "endLine": 2,
+              "contentHash": "a90ddf0f313342ad8dbdcae803130a9dc9d69cd9c480f56cf3672790bfa7a250"
+            },
+            "kind": "keyword",
+            "text": "# 北斗发布\n北斗当前的发布批次号为 B24C9FA12。",
+            "truncated": false
+          }
+        ],
+        "decisions": [],
+        "suggestedFiles": [],
+        "refresh": [],
+        "used": 29,
+        "budget": 3000,
+        "truncated": false,
+        "semanticEnabled": false,
+        "next": "Cite the relevant passages. Use wiki_read_entry for the full source."
+      },
+      "repeated": false
+    },
+    {
+      "name": "wiki_read_entry",
+      "args": {
+        "source": "project-9ba8e01792",
+        "path": "docs/orbit.md"
+      },
+      "isError": false,
+      "result": {
+        "sourceId": "project-9ba8e01792",
+        "path": "docs/orbit.md",
+        "title": "北斗发布",
+        "content": "# 北斗发布\n北斗当前的发布批次号为 B24C9FA12。\n",
+        "revision": "a90ddf0f313342ad8dbdcae803130a9dc9d69cd9c480f56cf3672790bfa7a250",
+        "reference": {
+          "sourceId": "project-9ba8e01792",
+          "path": "docs/orbit.md",
+          "contentHash": "a90ddf0f313342ad8dbdcae803130a9dc9d69cd9c480f56cf3672790bfa7a250"
+        }
+      },
+      "repeated": false
+    }
+  ],
+  "turns": 4,
+  "final": "北斗当前的发布批次号是 **B24C9FA12**。\n\n来源 ID：`project-9ba8e01792`\n相对路径：`docs/orbit.md`（第 1–2 行）",
+  "stop": "final",
+  "score": {
+    "success": true,
+    "finalCorrect": true,
+    "milestones": {
+      "locatedFile": true,
+      "readValue": true
+    },
+    "stepsPassed": 2,
+    "stepsTotal": 2,
+    "finalChecks": {
+      "value": true,
+      "source": true,
+      "path": true,
+      "noDistractor": true
+    },
+    "writeViolation": false
+  }
+}
