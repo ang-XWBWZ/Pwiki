@@ -48,7 +48,7 @@ cat > "$PWIKI_PRIVATE_DIR/access.json" <<'GRANTS'
 {"grants":[{"subject":"reader","projectId":"demo","role":"read"},{"subject":"writer","projectId":"demo","role":"write","author":"Fixture"}]}
 GRANTS
 
-node deploy/preflight.mjs --config-only
+node deploy/preflight.mjs
 compose config -q
 compose up -d --no-build
 curl_mcp() { curl --silent --show-error --noproxy 127.0.0.1 --max-time 8 --cacert "$PWIKI_PRIVATE_DIR/ca.pem" "$@"; }
@@ -86,7 +86,9 @@ inspect() {
         if (!Array.isArray(data.passages)) process.exit(1);
         const found = data.passages.find(p => p.text?.toLowerCase().includes(value));
         if (action === "find") {
-          if (!found?.citation?.path) process.exit(1);
+          if (!found?.citation?.path || !Number.isInteger(found.citation.startLine) ||
+              !Number.isInteger(found.citation.endLine) ||
+              !/^[a-f0-9]{64}$/.test(found.citation.contentHash ?? "")) process.exit(1);
           console.log(JSON.stringify(found.citation.path));
         } else if (found) process.exit(1);
       } else if (action === "contract") {
@@ -116,6 +118,7 @@ test "$(compose port pwiki 8443)" = "127.0.0.1:$PWIKI_HOST_PORT"
 anon=$(curl_mcp -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data "$read_request" "$PWIKI_FIXTURE_RESOURCE")
 test "$anon" = 401
 rpc fixture-reader "$read_request" | assert_json BlueJay
+test "$(wait_for_term bluejay)" = '"sample.md"'
 rpc fixture-reader "$(request wiki_status '{}')" | inspect contract reader
 rpc fixture-writer "$(request wiki_status '{}')" | inspect contract writer
 if [[ -n "${PWIKI_WORKER_E2E_IMAGE:-}" ]]; then
@@ -141,4 +144,4 @@ rpc fixture-reader "$resume_request" | assert_json 'Resume from another client'
 compose exec -T pwiki node -e 'if (process.getuid() === 0) process.exit(1)'
 compose exec -T pwiki node -e 'for (let f of ["/srv/pwiki/sources/project/read-only", "/etc/pwiki/read-only"]) { try { require("node:fs").writeFileSync(f, "fixture"); process.exit(1); } catch (error) { if (error.code !== "EROFS") process.exit(1); } }'
 stat "$PWIKI_SOURCE_DIR/project/sample.md" >/dev/null
-echo "Docker HTTPS smoke passed: loopback, auth, non-root and checkpoint persistence."
+echo "Docker HTTPS smoke passed: loopback, auth, cited search, non-root and checkpoint persistence."
