@@ -2,6 +2,18 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 export PYTHONDONTWRITEBYTECODE=1
+if [[ "${PWIKI_REQUIRE_RELEASE_SMOKES:-0}" == 1 ]]; then
+  : "${PWIKI_TEST_MODELS_DIR:?Local BGE test model storage is required}"
+  : "${PWIKI_TEST_TESSDATA:?Local Tesseract fixtures are required}"
+  : "${PWIKI_IMAGE:?Gateway image is required}"
+  : "${PWIKI_WORKER_E2E_IMAGE:?Worker image is required}"
+  : "${PWIKI_VECTOR_IMAGE:?Vector worker image is required}"
+  : "${PWIKI_VECTOR_MODEL_DIR:?Offline vector model is required}"
+  [[ "${PWIKI_VERIFY_KEYCLOAK:-0}" == 1 ]] || { echo "Set PWIKI_VERIFY_KEYCLOAK=1 for the release gate." >&2; exit 2; }
+  [[ -d "$PWIKI_TEST_MODELS_DIR" && -d "$PWIKI_TEST_TESSDATA" && -d "$PWIKI_VECTOR_MODEL_DIR" ]] ||
+    { echo "Release fixture directories must exist." >&2; exit 2; }
+  command -v tesseract >/dev/null
+fi
 printf '\n== Build and native regression ==\n'
 ./node_modules/.bin/tsc -b cli mcp
 npm test -w @llangtop/pwiki-core
@@ -21,6 +33,7 @@ if [[ "${PWIKI_VERIFY_KEYCLOAK:-0}" == 1 ]]; then
   bash ops/keycloak-smoke/smoke.sh
 fi
 if [[ -n "${PWIKI_VECTOR_IMAGE:-}" && -n "${PWIKI_VECTOR_MODEL_DIR:-}" ]]; then
-  sh worker/smoke-vector-docker.sh "$PWIKI_VECTOR_IMAGE" "$PWIKI_VECTOR_MODEL_DIR"     "${PWIKI_VECTOR_DIMENSION:-768}" "${PWIKI_VECTOR_MAX_TOKENS:-512}"
+  sh worker/smoke-vector-docker.sh "$PWIKI_VECTOR_IMAGE" "$PWIKI_VECTOR_MODEL_DIR" \
+    "${PWIKI_VECTOR_DIMENSION:-768}" "${PWIKI_VECTOR_MAX_TOKENS:-512}"
 fi
 printf '\nRevision: %s\n' "$(git rev-parse --short HEAD)"

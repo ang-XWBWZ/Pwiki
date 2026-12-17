@@ -14,6 +14,15 @@ PWIKI_IMAGE=pwiki-mcp:local PWIKI_WORKER_E2E_IMAGE=pwiki-worker:local bash deplo
 
 冒烟走同一条真实链路：未启动 worker 时把合成文件登记并保留原件，启动断网的 worker 生成 Markdown，正在运行的 HTTPS 网关自动检索新内容；再处理合成扫描件，确认只产生需要人工复核的 OCR 结果。使用临时 CA、合成 OAuth、随机回环端口。M2 的真实电脑/手机及真实 OAuth 登录仍需要指定私网环境后验收。
 
+## 发布前验收
+
+`npm test` 保留原有 Node 开发入口；Linux 或 WSL 上用 `npm run verify:roadmap`
+统一检查 Core、两种 MCP、入库、OCR 和队列。设置
+`PWIKI_REQUIRE_RELEASE_SMOKES=1` 后，该命令会要求本机模型、OCR 测试资料和
+三套 Docker 烟测参数，避免因漏配而跳过。参数示例见
+[路线图验收记录](../docs/roadmap-verification.md)。验证入口不执行发布，也不更改
+已有的 npm 发布脚本。
+
 ## 部署布局
 
 1. 按 [HTTPS 镜像说明](../deploy/README.md) 配置身份、TLS 和项目；先使用示例资料。默认不对局域网和公网监听宿主机端口。

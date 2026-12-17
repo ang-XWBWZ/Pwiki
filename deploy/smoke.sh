@@ -69,6 +69,40 @@ read_request='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"wi
 write_request='{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"wiki_checkpoint","arguments":{"taskId":"demo","id":"first","authorization":"user","title":"Container demo","next":"Resume from another client"}}}'
 resume_request='{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"wiki_context","arguments":{"taskId":"demo"}}}'
 assert_json() { node -e 'let r=JSON.parse(require("node:fs").readFileSync(0)); if (r.result?.isError || !r.result?.structuredContent || !process.argv[1]) process.exit(1); if (!JSON.stringify(r.result.structuredContent).includes(process.argv[1])) process.exit(1)' "$1"; }
+request() { node -e 'console.log(JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",params:{name:process.argv[1],arguments:JSON.parse(process.argv[2])}}))' "$1" "$2"; }
+inspect() {
+    node -e '
+      const raw = JSON.parse(require("node:fs").readFileSync(0));
+      const data = raw.result?.structuredContent;
+      if (raw.result?.isError || !data) process.exit(1);
+      const [action, value] = process.argv.slice(1);
+      if (action === "reference") {
+        if (!data.reference?.contentHash) process.exit(1);
+        console.log(JSON.stringify(data.reference));
+      } else if (action === "state") {
+        if (data.checkpoint?.references?.[0]?.state !== value) process.exit(1);
+      } else if (action === "find" || action === "absent") {
+        if (!Array.isArray(data.passages)) process.exit(1);
+        const found = data.passages.find(p => p.text?.toLowerCase().includes(value));
+        if (action === "find") {
+          if (!found?.citation?.path) process.exit(1);
+          console.log(JSON.stringify(found.citation.path));
+        } else if (found) process.exit(1);
+      } else process.exit(1);
+    ' "$@"
+}
+wait_for_term() {
+    local term="$1" answer i
+    for i in {1..20}; do
+        if answer=$(rpc fixture-reader "$(request wiki_context "{\"query\":\"$term\"}")" |
+            inspect find "$term"); then
+            printf '%s\n' "$answer"
+            return
+        fi
+        sleep 1
+    done
+    return 1
+}
 
 ready
 test "$(compose port pwiki 8443)" = "127.0.0.1:$PWIKI_HOST_PORT"
@@ -77,17 +111,18 @@ test "$anon" = 401
 rpc fixture-reader "$read_request" | assert_json BlueJay
 if [[ -n "${PWIKI_WORKER_E2E_IMAGE:-}" ]]; then
     bash ops/smoke-worker-hook.sh "$PWIKI_WORKER_E2E_IMAGE" "$fixture" "$PWIKI_SOURCE_DIR/project"
-    search_request='{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"wiki_context","arguments":{"query":"opalwinter"}}}'
-    found=false
-    for i in {1..15}; do
-        if rpc fixture-reader "$search_request" | node -e 'const r=JSON.parse(require("node:fs").readFileSync(0)); if (!r.result?.structuredContent?.passages?.some(p => typeof p.text === "string" && p.text.toLowerCase().includes("opalwinter"))) process.exit(1)'; then
-            found=true
-            break
-        fi
-        sleep 1
-    done
-    test "$found" = true
+    before_path=$(wait_for_term opalwinter)
     echo "Worker-generated Markdown became searchable without restarting the gateway."
+    ref=$(rpc fixture-reader "$(request wiki_read_entry "{\"path\":$before_path}")" | inspect reference)
+    checkpoint_args="{\"taskId\":\"worker-revision\",\"id\":\"first\",\"authorization\":\"user\",\"title\":\"Revision demo\",\"next\":\"Review the guide\",\"references\":[$ref]}"
+    rpc fixture-writer "$(request wiki_checkpoint "$checkpoint_args")" | assert_json '"saved":true'
+    handoff=$(request wiki_context '{"taskId":"worker-revision"}')
+    rpc fixture-reader "$handoff" | inspect state unchanged
+    bash ops/smoke-worker-hook.sh "$PWIKI_WORKER_E2E_IMAGE" "$fixture" "$PWIKI_SOURCE_DIR/project" update
+    test "$(wait_for_term amberdelta)" = "$before_path"
+    rpc fixture-reader "$(request wiki_context '{"query":"opalwinter"}')" | inspect absent opalwinter
+    rpc fixture-reader "$handoff" | inspect state review
+    echo "Updated document kept its indexed path; old text disappeared and the old checkpoint requires review."
 fi
 rpc fixture-writer "$write_request" | assert_json '"saved":true'
 # Recreate, not merely restart, to prove the container does not own the checkpoint.
