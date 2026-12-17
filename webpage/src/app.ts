@@ -191,6 +191,7 @@ const elements = {
   newTitle: el<HTMLInputElement>("new-title"),
   newPath: el<HTMLInputElement>("new-path"),
   newContent: el<HTMLTextAreaElement>("new-content"),
+  createEntrySubmit: el<HTMLButtonElement>("create-entry-submit"),
   sourceDialog: el<HTMLDialogElement>("source-dialog"),
   sourceForm: el<HTMLFormElement>("source-form"),
   sourcePath: el<HTMLInputElement>("source-path"),
@@ -295,6 +296,11 @@ const state: {
 
 let toastTimer: number | undefined;
 let workspaceWindowSerial = 0;
+// A newer selection or keystroke cancels an unfinished document open.
+let navigationRevision = 0;
+let fileTreeRevision = 0;
+let createDialogRevision = 0;
+let pendingCreateDialog: number | undefined;
 let deferredInstallPrompt: InstallPromptEvent | undefined;
 let activeSidebarResize: { kind: SidebarResizeKind; startX: number; startWidth: number } | undefined;
 const localConsole = new LocalConsole(client, () => {
@@ -535,13 +541,13 @@ async function loadSettings(): Promise<void> {
   state.settings = response.value;
   state.sources = response.value.sources;
   const selected = state.sources.find((source) => source.id === state.selectedSource?.id);
-  state.selectedSource = selected ?? state.sources[0];
+  state.selectedSource = selected ?? (state.entry ? undefined : state.sources[0]);
   renderSourcePicker();
   renderRerankerControl();
   renderSettings();
 }
 
-async function loadSources(preferredId?: string): Promise<void> {
+async function loadSources(preferredId?: string, revision = navigationRevision): Promise<void> {
   const response = await client.sources();
   if (!response.ok) {
     notify(response.error.message, true);
@@ -549,19 +555,21 @@ async function loadSources(preferredId?: string): Promise<void> {
   }
   const previousId = state.selectedSource?.id;
   state.sources = response.value;
-  const next = state.sources.find((source) => source.id === (preferredId ?? previousId)) ?? state.sources[0];
-  state.selectedSource = next;
-  renderSourcePicker();
+  const requested = revision === navigationRevision ? preferredId : undefined;
+  const next = state.sources.find((source) => source.id === (requested ?? previousId))
+    ?? (state.entry ? undefined : state.sources[0]);
   if (!next) {
+    state.selectedSource = undefined;
     resetFileState();
     renderWorkspace();
     return;
   }
-  if (previousId !== next.id || !state.folders.has("")) {
-    resetFileState();
-    state.selectedSource = next;
-    await loadFolder("");
+  if (previousId !== next.id) {
+    await selectSource(next);
+    return;
   }
+  state.selectedSource = next;
+  if (!state.folders.has("")) await loadFolder("");
   renderWorkspace();
 }
 
@@ -618,11 +626,12 @@ async function applyFileFilter(): Promise<void> {
 async function loadFolder(path: string, force = false): Promise<void> {
   const source = state.selectedSource;
   if (!source || (!force && state.folders.has(path))) return;
+  const revision = fileTreeRevision;
   state.loadingFolders.add(path);
   renderFileTree();
   const response = await client.files(source.id, path, 200);
+  if (revision !== fileTreeRevision || state.selectedSource?.id !== source.id) return;
   state.loadingFolders.delete(path);
-  if (state.selectedSource?.id !== source.id) return;
   if (!response.ok) {
     notify(response.error.message, true);
     renderFileTree();
@@ -633,12 +642,19 @@ async function loadFolder(path: string, force = false): Promise<void> {
 }
 
 async function selectSource(source: ApiSource): Promise<void> {
+  navigationRevision++;
+  if (source.id === state.selectedSource?.id) return;
+  if (!confirmLeaveWindow()) {
+    renderSourcePicker(); // Undo the native select's tentative change.
+    return;
+  }
   state.selectedSource = source;
   resetFileState();
   state.filter = "";
   elements.fileFilter.value = "";
   state.entry = null;
   state.draftContent = "";
+  state.dirty = false;
   state.activeWindowId = undefined;
   state.detailsOpen = false;
   state.viewMode = "preview";
@@ -646,7 +662,6 @@ async function selectSource(source: ApiSource): Promise<void> {
   closeSearch();
   renderWorkspace();
   await loadFolder("");
-  renderWorkspace();
 }
 
 async function toggleFolder(path: string): Promise<void> {
@@ -661,11 +676,18 @@ async function toggleFolder(path: string): Promise<void> {
   renderFileTree();
 }
 
-async function openEntry(path: string, sourceId = state.selectedSource?.id, skipConfirm = false): Promise<void> {
+async function openEntry(path: string, sourceId = state.selectedSource?.id): Promise<void> {
   if (!sourceId) return;
+  const revision = ++navigationRevision;
   const nextId = windowKey(sourceId, path);
-  if (!skipConfirm && state.activeWindowId && state.activeWindowId !== nextId && !confirmLeaveWindow()) return;
+  if (state.activeWindowId === nextId && state.dirty) {
+    closeSearch();
+    closeWindowManager();
+    return;
+  }
+  if (!confirmLeaveWindow()) return;
   const response = await client.entry(sourceId, path);
+  if (revision !== navigationRevision) return;
   if (!response.ok) {
     notify(response.error.message, true);
     return;
@@ -675,7 +697,17 @@ async function openEntry(path: string, sourceId = state.selectedSource?.id, skip
     return;
   }
   const source = state.sources.find((candidate) => candidate.id === response.value?.sourceId);
-  if (source) state.selectedSource = source;
+  if (!source || source.id !== sourceId || response.value.relPath !== path) {
+    notify("返回的原文与所选项目或路径不符，未切换文档。", true);
+    return;
+  }
+  if (source.id !== state.selectedSource?.id) {
+    resetFileState();
+    state.filter = "";
+    elements.fileFilter.value = "";
+    clearSearchSession();
+  }
+  state.selectedSource = source;
   state.entry = response.value;
   state.draftContent = response.value.content;
   removeRecentlyClosed(response.value.sourceId, response.value.relPath);
@@ -687,16 +719,17 @@ async function openEntry(path: string, sourceId = state.selectedSource?.id, skip
   closeSearch();
   closeWindowManager();
   expandFolderState(state.currentFolder);
-  await loadFolderPath(state.currentFolder);
   renderWorkspace();
   elements.fileSidebar.classList.remove("mobile-open");
+  await loadFolderPath(state.currentFolder, revision);
 }
 
-async function loadFolderPath(path: string): Promise<void> {
+async function loadFolderPath(path: string, revision?: number): Promise<void> {
   let prefix = "";
   state.expandedFolders.add("");
   await loadFolder("");
   for (const part of path.split("/").filter(Boolean)) {
+    if (revision !== undefined && revision !== navigationRevision) return;
     prefix = prefix ? `${prefix}/${part}` : part;
     state.expandedFolders.add(prefix);
     await loadFolder(prefix);
@@ -1131,12 +1164,23 @@ function syncSidebarRailState(): void {
     : "搜索";
 }
 
+function setCreateDialogPending(pending: boolean): void {
+  elements.newTitle.readOnly = pending;
+  elements.newPath.readOnly = pending;
+  elements.newContent.readOnly = pending;
+  elements.createEntrySubmit.disabled = pending;
+  elements.createEntrySubmit.textContent = pending ? "正在创建…" : "创建文件";
+}
+
 function openCreateDialog(): void {
+  if (elements.entryDialog.open) return;
   if (!state.selectedSource) {
     notify("请先加载一个 Markdown 知识库目录。", true);
     openSourceDialog();
     return;
   }
+  createDialogRevision++;
+  setCreateDialogPending(false);
   elements.entryForm.reset();
   const base = state.currentFolder ? `${state.currentFolder}/` : "";
   elements.newPath.value = `${base}新笔记.md`;
@@ -1146,23 +1190,38 @@ function openCreateDialog(): void {
 
 async function createEntry(): Promise<void> {
   const source = state.selectedSource;
+  if (pendingCreateDialog === createDialogRevision) return;
   const path = elements.newPath.value.trim();
   if (!source || !path) {
     notify("新建笔记需要相对路径。", true);
     return;
   }
   const title = elements.newTitle.value.trim() || titleFromPath(path);
+  const revision = ++navigationRevision;
+  if (!confirmLeaveWindow()) return;
+  const dialog = createDialogRevision;
+  pendingCreateDialog = dialog;
+  setCreateDialogPending(true);
   const response = await client.createEntry({
     source: source.id,
     relPath: path,
     title,
     content: elements.newContent.value,
+  }).finally(() => {
+    if (pendingCreateDialog === dialog) pendingCreateDialog = undefined;
+    if (createDialogRevision === dialog) setCreateDialogPending(false);
   });
   if (!response.ok) {
     notify(response.error.message, true);
     return;
   }
-  elements.entryDialog.close("default");
+  const sameDialog = dialog === createDialogRevision && elements.entryDialog.open;
+  if (sameDialog) elements.entryDialog.close("default");
+  if (!sameDialog || revision !== navigationRevision || source.id !== state.selectedSource?.id) {
+    await refreshAfterMutation();
+    notify(`已创建 ${response.value.relPath}，当前文档未切换。`);
+    return;
+  }
   state.entry = response.value;
   state.draftContent = response.value.content;
   upsertWindow(response.value);
@@ -1170,9 +1229,9 @@ async function createEntry(): Promise<void> {
   state.viewMode = "preview";
   state.dirty = false;
   expandFolderState(state.currentFolder);
-  await refreshAfterMutation();
-  await loadFolderPath(state.currentFolder);
   renderWorkspace();
+  await refreshAfterMutation();
+  if (revision === navigationRevision) await loadFolderPath(state.currentFolder, revision);
   notify(`已创建 ${response.value.relPath}`);
 }
 
@@ -1188,13 +1247,14 @@ async function addSource(): Promise<void> {
     notify("请输入本地目录绝对路径。", true);
     return;
   }
+  const revision = navigationRevision;
   const response = await client.addSource({ path });
   if (!response.ok) {
     notify(response.error.message, true);
     return;
   }
   elements.sourceDialog.close("default");
-  await loadSources(response.value.source.id);
+  await loadSources(response.value.source.id, revision);
   notify(`已加载 ${response.value.source.name} · ${response.value.files} 个 Markdown 文件`);
 }
 
@@ -1281,6 +1341,7 @@ function confirmLeaveWindow(): boolean {
 async function closeWindow(id: string): Promise<void> {
   const index = state.windows.findIndex((item) => item.id === id);
   if (index < 0) return;
+  navigationRevision++;
   if (state.activeWindowId === id && !confirmLeaveWindow()) return;
   rememberRecentlyClosed(state.windows[index]);
   const wasActive = state.activeWindowId === id;
@@ -1295,8 +1356,8 @@ async function closeWindow(id: string): Promise<void> {
   state.viewMode = "preview";
   state.dirty = false;
   state.detailsOpen = false;
+  renderWorkspace();
   if (next) await activateWindow(next.id);
-  else renderWorkspace();
 }
 
 function windowLocation(item: WorkspaceWindow): string {
@@ -1358,19 +1419,21 @@ function renderWindowManager(): void {
 async function activateWindow(id: string): Promise<void> {
   const item = state.windows.find((candidate) => candidate.id === id);
   if (!item || state.activeWindowId === id) {
+    if (item) navigationRevision++;
     closeWindowManager();
     return;
   }
-  if (!confirmLeaveWindow()) return;
   if (item.kind === "workspace") {
+    if (!confirmLeaveWindow()) return;
     activateWorkspaceWindow(item);
   } else {
-    await openEntry(item.relPath, item.sourceId, true);
+    await openEntry(item.relPath, item.sourceId);
   }
   closeWindowManager();
 }
 
 function activateWorkspaceWindow(item: WorkspaceWindow): void {
+  navigationRevision++;
   state.activeWindowId = item.id;
   state.entry = null;
   state.draftContent = "";
@@ -1494,6 +1557,7 @@ async function addSettingsSource(): Promise<void> {
     elements.settingsSourceMessage.textContent = "请输入本地目录绝对路径。";
     return;
   }
+  const revision = navigationRevision;
   const response = await client.addSource({ path });
   if (!response.ok) {
     elements.settingsSourceMessage.textContent = response.error.message;
@@ -1502,7 +1566,7 @@ async function addSettingsSource(): Promise<void> {
   }
   elements.settingsSourcePath.value = "";
   elements.settingsSourceMessage.textContent = `已加载 ${response.value.source.name} · ${response.value.files} 个 Markdown 文件。`;
-  await loadSources(response.value.source.id);
+  await loadSources(response.value.source.id, revision);
   await loadSettings();
 }
 
@@ -1520,7 +1584,10 @@ async function refreshSource(sourceId: string): Promise<void> {
 
 async function removeSettingsSource(sourceId: string): Promise<void> {
   const source = state.sources.find((candidate) => candidate.id === sourceId);
-  if (!source || !window.confirm(`确认移除数据源“${source.name}”吗？\n这只会移除 Pwiki 索引，不会删除磁盘文件。`)) return;
+  if (!source) return;
+  const discardsDraft = state.entry?.sourceId === sourceId && state.dirty;
+  if (!window.confirm(`确认移除数据源“${source.name}”吗？\n这只会移除 Pwiki 索引，不会删除磁盘文件。${discardsDraft ? "\n同时会放弃当前未保存的草稿。" : ""}`)) return;
+  const revision = navigationRevision;
   const response = await client.removeSource(sourceId);
   if (!response.ok) {
     notify(response.error.message, true);
@@ -1528,8 +1595,15 @@ async function removeSettingsSource(sourceId: string): Promise<void> {
   }
   if (state.selectedSource?.id === sourceId) {
     state.selectedSource = undefined;
-    state.entry = null;
-    state.draftContent = "";
+    // If the user typed again while removal ran, retain the now-detached draft for copying.
+    if (!state.dirty || revision === navigationRevision) {
+      state.entry = null;
+      state.draftContent = "";
+      state.activeWindowId = undefined;
+      state.dirty = false;
+      state.viewMode = "preview";
+    }
+    navigationRevision++;
     resetFileState();
   }
   await loadSources();
@@ -1603,7 +1677,14 @@ function setViewMode(mode: ViewMode): void {
 const pendingEntrySaves = new WeakSet<ApiEntry>();
 let pendingEntryManagement = false;
 
+function hasEntrySource(entry: ApiEntry): boolean {
+  if (entry.sourceId === state.selectedSource?.id) return true;
+  notify("当前数据源与打开的原文不一致，未执行写入。请先复制草稿，再重新打开原文。", true);
+  return false;
+}
+
 function canManageEntry(entry: ApiEntry): boolean {
+  if (!hasEntrySource(entry)) return false;
   if (pendingEntryManagement || pendingEntrySaves.has(entry)) {
     notify("文件操作还没完成，请稍后再试。", true);
     return false;
@@ -1632,9 +1713,8 @@ function notifyEntryManagementFailure(error: { code: string; message: string }):
 }
 
 async function saveEntry(): Promise<void> {
-  const source = state.selectedSource;
   const entry = state.entry;
-  if (!source || !entry || pendingEntryManagement || pendingEntrySaves.has(entry)) return;
+  if (!entry || !hasEntrySource(entry) || pendingEntryManagement || pendingEntrySaves.has(entry)) return;
   if (entry.truncated || !entry.contentHash) {
     notify("当前只读到了部分内容或缺少版本标记。不能覆盖保存。", true);
     return;
@@ -1642,7 +1722,7 @@ async function saveEntry(): Promise<void> {
   const content = currentDraftContent();
   pendingEntrySaves.add(entry);
   const response = await client.modifyEntry({
-    source: source.id,
+    source: entry.sourceId,
     relPath: entry.relPath,
     content,
     expectedContentHash: entry.contentHash,
@@ -1653,7 +1733,7 @@ async function saveEntry(): Promise<void> {
       : response.error.message, true);
     return;
   }
-  if (state.entry !== entry || state.selectedSource?.id !== source.id) return;
+  if (state.entry !== entry || state.selectedSource?.id !== entry.sourceId) return;
   // Keystrokes that landed while the save was in flight are not part of that write.
   const newerDraft = currentDraftContent();
   state.entry = response.value;
@@ -1666,12 +1746,11 @@ async function saveEntry(): Promise<void> {
 }
 
 async function renameEntry(): Promise<void> {
-  const source = state.selectedSource;
   const entry = state.entry;
   const title = valueFromInput("rename-title");
-  if (!source || !entry || !title || !canManageEntry(entry)) return;
+  if (!entry || !title || !canManageEntry(entry)) return;
   const response = await runEntryManagement(() => client.renameEntry({
-    source: source.id, relPath: entry.relPath, title, expectedContentHash: entry.contentHash,
+    source: entry.sourceId, relPath: entry.relPath, title, expectedContentHash: entry.contentHash,
   }));
   if (!response.ok) {
     notifyEntryManagementFailure(response.error);
@@ -1688,12 +1767,11 @@ async function renameEntry(): Promise<void> {
 }
 
 async function moveEntry(): Promise<void> {
-  const source = state.selectedSource;
   const entry = state.entry;
   const newRelPath = valueFromInput("move-path");
-  if (!source || !entry || !newRelPath || !canManageEntry(entry)) return;
+  if (!entry || !newRelPath || !canManageEntry(entry)) return;
   const response = await runEntryManagement(() => client.moveEntry({
-    source: source.id, relPath: entry.relPath, newRelPath, expectedContentHash: entry.contentHash,
+    source: entry.sourceId, relPath: entry.relPath, newRelPath, expectedContentHash: entry.contentHash,
   }));
   if (!response.ok) {
     notifyEntryManagementFailure(response.error);
@@ -1713,12 +1791,11 @@ async function moveEntry(): Promise<void> {
 }
 
 async function deleteEntry(): Promise<void> {
-  const source = state.selectedSource;
   const entry = state.entry;
-  if (!source || !entry || !canManageEntry(entry)) return;
+  if (!entry || !canManageEntry(entry)) return;
   if (!window.confirm(`确认删除“${entry.relPath}”吗？\n这会删除磁盘上的 Markdown 文件。`)) return;
   const response = await runEntryManagement(() => client.deleteEntry({
-    source: source.id, relPath: entry.relPath, expectedContentHash: entry.contentHash,
+    source: entry.sourceId, relPath: entry.relPath, expectedContentHash: entry.contentHash,
   }));
   if (!response.ok) {
     notifyEntryManagementFailure(response.error);
@@ -1758,6 +1835,8 @@ async function refreshAfterMutation(): Promise<void> {
 }
 
 function resetFileState(): void {
+  fileTreeRevision++;
+  state.filterRequest++;
   state.folders.clear();
   state.loadingFolders.clear();
   state.expandedFolders.clear();
@@ -1805,9 +1884,16 @@ function renderSourcePicker(): void {
     return;
   }
   elements.sourceSelect.disabled = false;
-  elements.sourceSelect.innerHTML = state.sources.map((source) => `<option value="${escapeHtml(source.id)}">${escapeHtml(source.name)} · ${source.fileCount}</option>`).join("");
-  elements.sourceSelect.value = state.selectedSource?.id ?? state.sources[0]?.id ?? "";
-  const selected = state.sources.find((source) => source.id === elements.sourceSelect.value) ?? state.sources[0];
+  const selected = state.sources.find((source) => source.id === state.selectedSource?.id);
+  elements.sourceSelect.innerHTML = (selected ? "" : '<option value="">请选择数据源</option>') +
+    state.sources.map((source) => `<option value="${escapeHtml(source.id)}">${escapeHtml(source.name)} · ${source.fileCount}</option>`).join("");
+  elements.sourceSelect.value = selected?.id ?? "";
+  if (!selected) {
+    elements.sourcePopoverName.textContent = "未选择";
+    elements.sourcePopoverMeta.textContent = "选择数据源以查看 Markdown 文件。";
+    renderBrand();
+    return;
+  }
   elements.sourcePopoverName.textContent = selected.name;
   elements.sourcePopoverMeta.textContent = `${selected.fileCount.toLocaleString()} 个 Markdown 文件 · ${selected.id}`;
   renderBrand(selected);
@@ -2016,6 +2102,7 @@ function currentDraftContent(): string {
 
 function handleDraftInput(content: string): void {
   if (!state.entry) return;
+  navigationRevision++;
   state.draftContent = content;
   state.dirty = content !== state.entry.content;
   for (const indicator of [elements.dirtyIndicator, elements.liveDirtyIndicator]) {
