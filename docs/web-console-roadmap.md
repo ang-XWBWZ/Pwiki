@@ -30,3 +30,5 @@ node --test experiments/console-revisions/graph.test.mjs
 浏览器用隔离的 Playwright 和 Chrome 打开真实 Web 服务，验收桌面 1360px 与手机 390px 视口。运行 `webpage/test/console-browser.mjs` 前先构建 Web；提供 `PWIKI_PLAYWRIGHT_MODULE`（Playwright 的 ESM 入口绝对路径）、`PWIKI_CHROMIUM`（可用浏览器路径），可选 `PWIKI_SCREENSHOT_DIR`。测试使用合成 Markdown，不读取真实项目。
 
 W2–W4 的[契约实验](../experiments/console-revisions/README.md)只验证三端版本头冲突、删除与编辑、乱序和历史位置，不是同步服务，也没有接入 Web。生产实现须补持久化、权限与索引发布边界。
+
+[专业资料冲突验收](professional-conflict-bench.md)新增了 Git 三方对照、跨文件依赖与双端各自确认的反例；本机编辑的旧版本覆盖已按哈希拦截。

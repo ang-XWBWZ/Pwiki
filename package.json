@@ -12,7 +12,7 @@
   ],
   "scripts": {
     "demo": "tsc -b cli mcp && node experiments/resume/demo.mjs",
-    "test": "npm run build && npm test -w @llangtop/pwiki-core && node --test mcp/test/agent.test.mjs experiments/resume/resume.test.mjs webpage/test/console.test.mjs",
+    "test": "npm run build && npm test -w @llangtop/pwiki-core && node --test mcp/test/agent.test.mjs experiments/resume/resume.test.mjs webpage/test/*.test.mjs experiments/console-revisions/*.test.mjs",
     "verify:roadmap": "bash ops/verify-roadmap.sh",
     "build": "npm run build -w @llangtop/pwiki-core && npm run build -w @llangtop/pwiki-cli && npm run build -w @llangtop/pwiki-mcp && npm run build -w @llangtop/pwiki-api && npm run build -w @llangtop/pwiki-webpage && node ops/prepare-npm-bins.mjs",
     "mcp": "npm run start -w @llangtop/pwiki-mcp",

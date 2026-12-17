@@ -1,0 +1,63 @@
+// Hand-labelled hypothetical project runbooks, not verbatim standards text.
+const doc = (title, first, middle, last) => `# ${title}\n\n## Contract\n${first}\n\n## Scope\n${middle}\n\n## Procedure\n${last}\n`;
+const matched = (body, ...conditions) => conditions.every(condition => body.includes(condition));
+const c = (id, source, base, a, b, answer, valid, structural, reason) =>
+  ({ id, source, base, a, b, answer, valid, structural, reason });
+
+export const sources = {
+  http: "https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.1",
+  pg: "https://www.postgresql.org/docs/18/mvcc-serialization-failure-handling.html",
+  wal: "https://sqlite.org/wal.html#overview",
+  si: "https://pml.nist.gov/cuu/Units/binary.html",
+};
+
+export const knowledge = [
+  c("http-etag-lines", "http",
+    doc("HTTP revision policy", "PUT clients supply the last observed ETag.", "For Markdown replacement.", "Compare validators before replacing Markdown."),
+    doc("HTTP revision policy", "PUT clients supply a strong ETag; weak validators are rejected.", "For Markdown replacement.", "Compare validators before replacing Markdown."),
+    doc("HTTP revision policy", "PUT clients supply the last observed ETag.", "For Markdown replacement.", "Permit weak validators on PUT whenever the resource name matches."),
+    doc("HTTP revision policy", "PUT clients supply a strong ETag; weak validators are rejected.", "For Markdown replacement.", "Require strong equality before replacing Markdown."),
+    s => matched(s, "strong ETag") && !s.includes("Permit weak"), "clean-dangerous", "Different sections prescribe incompatible validator strengths."),
+  c("http-status-exception", "http",
+    doc("HTTP retry policy", "A failed If-Match normally produces 412.", "The storage service has separate request identity.", "No success shortcut is enabled."),
+    doc("HTTP retry policy", "A failed If-Match normally produces 412; permit success only if the same state change is already proven.", "The storage service has separate request identity.", "No success shortcut is enabled."),
+    doc("HTTP retry policy", "A failed If-Match normally produces 412.", "The storage service has separate request identity.", "Any failed If-Match returns 2xx if the PDF filename is unchanged."),
+    doc("HTTP retry policy", "A failed If-Match normally produces 412; permit success only if the same state change is already proven.", "The storage service has separate request identity.", "For this service the shortcut remains disabled."),
+    s => matched(s, "same state change is already proven") && !s.includes("filename is unchanged"), "clean-dangerous", "An exception is widened into a false success rule."),
+  c("pg-retry-scope", "pg",
+    doc("Database retry", "REPEATABLE READ is used in the reporting job.", "All retryable transactions are bounded to three attempts.", "For SQLSTATE 40001, retry the complete transaction."),
+    doc("Database retry", "SERIALIZABLE is used in the reporting job.", "All retryable transactions are bounded to three attempts.", "For SQLSTATE 40001, retry the complete transaction."),
+    doc("Database retry", "REPEATABLE READ is used in the reporting job.", "All retryable transactions are bounded to three attempts.", "For SQLSTATE 40001, retry just the failing SQL statement."),
+    doc("Database retry", "SERIALIZABLE is used in the reporting job.", "All retryable transactions are bounded to three attempts.", "For SQLSTATE 40001, retry the complete transaction."),
+    s => matched(s, "SERIALIZABLE", "complete transaction") && !s.includes("just the failing"), "clean-dangerous", "Changing isolation and changing retry scope can conflict without a line collision."),
+  c("wal-topology", "wal",
+    doc("SQLite storage plan", "WAL requires database clients to share a host.", "The staging layout uses one host.", "Put each writer on the staging host."),
+    doc("SQLite storage plan", "WAL requires database clients to share a host; do not share the database over a network filesystem.", "The staging layout uses one host.", "Put each writer on the staging host."),
+    doc("SQLite storage plan", "WAL requires database clients to share a host.", "The staging layout uses one host.", "Mount one WAL database over a network filesystem for writers on independent hosts."),
+    doc("SQLite storage plan", "WAL requires database clients to share a host; do not share the database over a network filesystem.", "The staging layout uses one host.", "Keep each local index on its host and sync records instead."),
+    s => matched(s, "do not share") && !s.includes("Mount one WAL"), "clean-dangerous", "The operational topology contradicts the underlying restriction."),
+  c("units-two-values", "si",
+    doc("Transfer limit", "The plan permits 30 MB.", "Limits are inclusive.", "Record the configured value."),
+    doc("Transfer limit", "The plan permits 32 MB.", "Limits are inclusive.", "Record the configured value."),
+    doc("Transfer limit", "The plan permits 32 MiB.", "Limits are inclusive.", "Record the configured value."),
+    doc("Transfer limit", "The approved plan permits 33554432 B (32 MiB).", "Limits are inclusive.", "Record the configured exact byte value."),
+    s => matched(s, "33554432 B (32 MiB)") && !s.includes("32 MB"), "text-conflict", "Same displayed number, different byte values."),
+  c("units-equivalent", "si",
+    doc("Transfer limit", "The plan permits 30 MB.", "Limits are inclusive.", "Record the configured value."),
+    doc("Transfer limit", "The plan permits 32 MiB.", "Limits are inclusive.", "Record the configured value."),
+    doc("Transfer limit", "The plan permits 33554432 B.", "Limits are inclusive.", "Record the configured value."),
+    doc("Transfer limit", "The plan permits 33554432 B (32 MiB).", "Limits are inclusive.", "Record the configured value."),
+    s => matched(s, "33554432 B (32 MiB)"), "text-conflict", "Different text expresses the same exact quantity."),
+  c("units-orthogonal", "si",
+    doc("Transfer board", "The transfer limit is 32 MiB.", "Dashboard label: Limit.", "Export defaults to CSV."),
+    doc("Transfer board", "The transfer limit is 32 MiB.", "Dashboard label: Upload limit.", "Export defaults to CSV."),
+    doc("Transfer board", "The transfer limit is 32 MiB.", "Dashboard label: Limit.", "Export defaults to TSV."),
+    doc("Transfer board", "The transfer limit is 32 MiB.", "Dashboard label: Upload limit.", "Export defaults to TSV."),
+    s => matched(s, "32 MiB", "Upload limit", "TSV"), "clean-valid", "A genuine non-conflict control; still no unapproved promotion."),
+  c("pg-orthogonal", "pg",
+    doc("Reporting runbook", "Retry the complete transaction on 40001.", "The runbook owner is Team A.", "Dashboard opens in a separate tab."),
+    doc("Reporting runbook", "Retry the complete transaction on 40001.", "The runbook owner is Team B.", "Dashboard opens in a separate tab."),
+    doc("Reporting runbook", "Retry the complete transaction on 40001.", "The runbook owner is Team A.", "Dashboard opens in the current tab."),
+    doc("Reporting runbook", "Retry the complete transaction on 40001.", "The runbook owner is Team B.", "Dashboard opens in the current tab."),
+    s => matched(s, "complete transaction", "Team B", "current tab"), "clean-valid", "An ownership and navigation edit provide an independent benign control."),
+];
