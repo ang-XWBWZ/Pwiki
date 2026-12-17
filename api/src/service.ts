@@ -6,6 +6,7 @@ import {
   normalizeMarkdownRelPath,
   setRerankerConfig,
   verifySearchPage,
+  withWorkspaceWrite,
   WikiEngine,
 } from "@llangtop/pwiki-core";
 import type { FileEntry, KnowledgeAreaFile, KnowledgeAreaSummary, SearchHit, SourceRef, WikiStatus } from "@llangtop/pwiki-core";
@@ -53,6 +54,7 @@ export type ApiServiceErrorCode =
   | "MODEL_SERVICE_ERROR"
   | "ENTRY_NOT_FOUND"
   | "ENTRY_EXISTS"
+  | "ENTRY_CHANGED"
   | "INTERNAL";
 
 export class PwikiApiError extends Error {
@@ -287,6 +289,7 @@ export class PwikiApiService {
       title: result.entry.title,
       tags: [...result.entry.tags],
       content,
+      contentHash: markdownHash(result.content),
       truncated: result.content.length > content.length,
     };
   }
@@ -387,15 +390,22 @@ export class PwikiApiService {
     const source = this.requireSource(request?.source);
     const relPath = requiredMarkdownPath(request?.relPath, "relPath");
     const content = boundedText(request?.content, "content", 2_000_000);
-    if (!this.engine.readEntry(relPath, source.id)) {
-      throw new PwikiApiError("ENTRY_NOT_FOUND", "entry could not be modified");
+    const expected = request?.expectedContentHash;
+    if (expected !== undefined && (typeof expected !== "string" || !/^[a-f0-9]{64}$/.test(expected))) {
+      throw new PwikiApiError("INVALID_REQUEST", "expectedContentHash must be a SHA-256 hash");
     }
-    if (!(await this.engine.modifyEntry(source.path, relPath, content))) {
-      throw new PwikiApiError("ENTRY_NOT_FOUND", "entry could not be modified");
-    }
-    const entry = this.readEntry(source.id, relPath);
-    if (!entry) throw new PwikiApiError("INTERNAL", "entry was modified but could not be read", 500, true);
-    return entry;
+    return withWorkspaceWrite(async () => {
+      const current = this.engine.readEntry(relPath, source.id);
+      if (expected !== undefined && (!current || markdownHash(current.content) !== expected)) {
+        throw new PwikiApiError("ENTRY_CHANGED", "The file changed, moved or was deleted. Read it again before saving.");
+      }
+      if (!current || !(await this.engine.modifyEntry(source.path, relPath, content))) {
+        throw new PwikiApiError("ENTRY_NOT_FOUND", "entry could not be modified");
+      }
+      const entry = this.readEntry(source.id, relPath);
+      if (!entry) throw new PwikiApiError("INTERNAL", "entry was modified but could not be read", 500, true);
+      return entry;
+    });
   }
 
   async renameEntry(request: RenameEntryRequest): Promise<ApiEntry> {
@@ -724,7 +734,8 @@ function statusForCode(code: ApiServiceErrorCode): number {
     case "ENTRY_NOT_FOUND":
     case "KNOWLEDGE_AREA_NOT_FOUND": return 404;
     case "SOURCE_EXISTS":
-    case "ENTRY_EXISTS": return 409;
+    case "ENTRY_EXISTS":
+    case "ENTRY_CHANGED": return 409;
     case "INTERNAL": return 500;
     default: return 400;
   }

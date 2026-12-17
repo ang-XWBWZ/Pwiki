@@ -99,6 +99,12 @@ try {
   await desktop.locator("#console-back").click();
   assert.equal(await desktop.locator("#entry-editor").inputValue(), "# 尚未保存的草稿");
   assert(!((await readFile(b.file, "utf8")).includes("尚未保存")));
+  const staleSave = desktop.waitForResponse(r => r.request().method() === "PUT" && r.url().endsWith("/api/v1/entry"));
+  await desktop.locator("#save-entry-button").click();
+  assert.equal((await staleSave).status(), 409);
+  await awaitText(desktop, "#toast", "当前草稿保留");
+  assert.equal(await desktop.locator("#entry-editor").inputValue(), "# 尚未保存的草稿");
+  assert((await readFile(a.file, "utf8")).includes("6°C"));
   assert(!((await desktop.evaluate(() => localStorage.getItem("pwiki-search-history"))).includes("DO_NOT_REPLAY_OLD_EXCERPT")));
   await desktop.locator("#focus-search").click();
   await desktop.locator("#search-history summary").click();
@@ -118,7 +124,7 @@ try {
   assert(await mobile.locator("#console-source").isVisible());
   if (screenshots) await mobile.screenshot({ path: join(screenshots, "Pwiki-console-mobile.png") });
   assert.deepEqual(errors, []);
-  console.log("Browser console: desktop/mobile, explicit project scope, slow-response race, stale evidence, offline error, draft and query-history migration verified.");
+  console.log("Browser console: desktop/mobile, project scope, response race, stale evidence, offline error, stale-save draft retention and query-history migration verified.");
 } finally {
   await browser.close();
   await app.close();

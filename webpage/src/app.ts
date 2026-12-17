@@ -1600,24 +1600,37 @@ function setViewMode(mode: ViewMode): void {
   if (mode === "source") window.setTimeout(() => elements.entryEditor.focus(), 0);
 }
 
+const pendingEntrySaves = new WeakSet<ApiEntry>();
+
 async function saveEntry(): Promise<void> {
   const source = state.selectedSource;
   const entry = state.entry;
-  if (!source || !entry) return;
+  if (!source || !entry || pendingEntrySaves.has(entry)) return;
+  if (entry.truncated || !entry.contentHash) {
+    notify("当前只读到了部分内容或缺少版本标记。不能覆盖保存。", true);
+    return;
+  }
   const content = currentDraftContent();
+  pendingEntrySaves.add(entry);
   const response = await client.modifyEntry({
     source: source.id,
     relPath: entry.relPath,
     content,
-  });
+    expectedContentHash: entry.contentHash,
+  }).finally(() => pendingEntrySaves.delete(entry));
   if (!response.ok) {
-    notify(response.error.message, true);
+    notify(response.error.code === "ENTRY_CHANGED"
+      ? "文件已变更、移动或删除。未覆盖原文，当前草稿保留；请先复制草稿，再核对最新原文。"
+      : response.error.message, true);
     return;
   }
+  if (state.entry !== entry || state.selectedSource?.id !== source.id) return;
+  // Keystrokes that landed while the save was in flight are not part of that write.
+  const newerDraft = currentDraftContent();
   state.entry = response.value;
-  state.draftContent = response.value.content;
-  state.dirty = false;
-  state.viewMode = "preview";
+  state.dirty = newerDraft !== content;
+  state.draftContent = state.dirty ? newerDraft : response.value.content;
+  if (!state.dirty) state.viewMode = "preview";
   await refreshAfterMutation();
   renderWorkspace();
   notify("已保存 Markdown，关键词索引已更新，语义索引按变更 chunk 维护。" );

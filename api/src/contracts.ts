@@ -72,6 +72,8 @@ export interface ApiEntry {
   title: string;
   tags: string[];
   content: string;
+  /** Hash of the complete Markdown, even when the displayed body is truncated. */
+  contentHash: string;
   truncated: boolean;
 }
 
@@ -175,6 +177,8 @@ export interface ModifyEntryRequest {
   source: string;
   relPath: string;
   content: string;
+  /** Reject if the current full file no longer matches what the editor opened. */
+  expectedContentHash?: string;
 }
 
 export interface RenameEntryRequest {
