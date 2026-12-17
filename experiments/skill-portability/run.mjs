@@ -41,8 +41,8 @@ export function discovery(tools, bare) {
     bare && key === "description" && typeof value === "string" ? undefined : value);
 }
 
-function instructions(menu, withSkill) {
-  const docs = withSkill ? files.map(name => name + "\n" + readFileSync(new URL(name, skillRoot), "utf8")).join("\n") : "";
+function instructions(menu, withSkill, entryOnly = false) {
+  const docs = withSkill ? (entryOnly ? files.slice(0, 1) : files).map(name => name + "\n" + readFileSync(new URL(name, skillRoot), "utf8")).join("\n") : "";
   const system = [transportPrompt, "可用工具：\n" + menu, docs].filter(Boolean).join("\n\n");
   return { system, systemHash: hash(system), schemaHash: hash(menu), skillHash: docs ? hash(docs) : null };
 }
@@ -133,9 +133,9 @@ export async function dialogue({ system, prompt, infer, client }) {
 async function main([file, model, caseId, condition, seedArg = "21115", ...extra]) {
   const { TASKS, prepare } = await import("./fixtures.mjs");
   const seed = Number(seedArg);
-  if (!file || !TASKS.includes(caseId) || !["off", "skill", "bare", "skill-bare"].includes(condition)
+  if (!file || !TASKS.includes(caseId) || !["off", "skill", "bare", "skill-bare", "short"].includes(condition)
     || extra.length || !Number.isSafeInteger(seed) || seed < 0) {
-    throw Error("Usage: node run.mjs OUT_JSON MODEL CASE_ID off|skill|bare|skill-bare [SEED]");
+    throw Error("Usage: node run.mjs OUT_JSON MODEL CASE_ID off|skill|bare|skill-bare|short [SEED]");
   }
   const meta = await localModel(model);
   const options = { seed, num_ctx: 12288, num_predict: 384, temperature: 0 };
@@ -152,7 +152,7 @@ async function main([file, model, caseId, condition, seedArg = "21115", ...extra
       const { tools, nextCursor } = await client.listTools();
       if (nextCursor) throw Error("Unexpected paginated tool list");
       const menu = discovery(tools, condition.endsWith("bare"));
-      const spec = instructions(menu, condition.startsWith("skill"));
+      const spec = instructions(menu, condition.startsWith("skill") || condition === "short", condition === "short");
       return { ...spec, ...await dialogue({ system: spec.system, prompt, infer, client }) };
     });
     const result = await session(root, ({ call }) => score({ call, trace: trial.trace, final: trial.final }));
