@@ -12,7 +12,12 @@ if [[ "${PWIKI_REQUIRE_RELEASE_SMOKES:-0}" == 1 ]]; then
   [[ "${PWIKI_VERIFY_KEYCLOAK:-0}" == 1 ]] || { echo "Set PWIKI_VERIFY_KEYCLOAK=1 for the release gate." >&2; exit 2; }
   [[ -d "$PWIKI_TEST_MODELS_DIR" && -d "$PWIKI_TEST_TESSDATA" && -d "$PWIKI_VECTOR_MODEL_DIR" ]] ||
     { echo "Release fixture directories must exist." >&2; exit 2; }
-  command -v tesseract >/dev/null
+  for binary in tesseract pdftotext pdftoppm; do
+    command -v "$binary" >/dev/null ||
+      { echo "Release host requires $binary." >&2; exit 2; }
+  done
+  [[ -f "$PWIKI_TEST_TESSDATA/eng.traineddata" ]] ||
+    { echo "Release OCR fixtures require eng.traineddata." >&2; exit 2; }
 fi
 printf '\n== Build and native regression ==\n'
 ./node_modules/.bin/tsc -b cli mcp

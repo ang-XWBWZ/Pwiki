@@ -20,20 +20,25 @@
 git log --oneline a4ba374..HEAD
 git diff --check a4ba374..HEAD
 git diff --stat a4ba374..HEAD
-bash ops/verify-roadmap.sh
+npm run verify:roadmap
 ```
 
-在本机准备已构建的网关、worker 和向量镜像。通过环境变量启用各验证；不设置模型相关变量就只测可用部分：
+在本机从**当前待验收提交**构建网关、worker 和向量镜像。旧镜像没有新合约及文档版本行为，不能用于新版的发布门槛。示例：
 
 ```sh
-PWIKI_IMAGE=pwiki-mcp:dot-roadmap-20261216 \
-PWIKI_WORKER_E2E_IMAGE=pwiki-worker:dot-roadmap-20261216 \
+docker build -f deploy/Dockerfile -t pwiki-mcp:review .
+docker build -f worker/Dockerfile -t pwiki-worker:review .
+docker build -f worker/Dockerfile.vector -t pwiki-worker:review-vector \
+  --build-arg GATEWAY_IMAGE=pwiki-mcp:review --build-arg WORKER_IMAGE=pwiki-worker:review .
+PWIKI_REQUIRE_RELEASE_SMOKES=1 \
+PWIKI_IMAGE=pwiki-mcp:review \
+PWIKI_WORKER_E2E_IMAGE=pwiki-worker:review \
 PWIKI_VERIFY_KEYCLOAK=1 \
 PWIKI_TEST_MODELS_DIR=/absolute/models \
 PWIKI_TEST_TESSDATA=/absolute/tessdata \
-PWIKI_VECTOR_IMAGE=pwiki-worker:dot-vector-20261216 \
+PWIKI_VECTOR_IMAGE=pwiki-worker:review-vector \
 PWIKI_VECTOR_MODEL_DIR=/absolute/models/bge-base-zh-v1.5 \
-bash ops/verify-roadmap.sh
+npm run verify:roadmap
 ```
 
 - 按 [Docker 运行手册](../ops/README.md) 从源码构建。实际 Docker 试验使用独立命名的 Compose 项目、临时目录、临时 CA/身份和回环端口；退出清理自己的测试容器。不停止其他 Docker 工作负载。
