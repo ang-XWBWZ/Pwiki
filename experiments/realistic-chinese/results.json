@@ -1,0 +1,243 @@
+{
+  "m3_status": {
+    "native": [
+      [
+        "page=1",
+        "ok"
+      ],
+      [
+        "page=2",
+        "ok"
+      ],
+      [
+        "page=3",
+        "ok"
+      ]
+    ],
+    "scan": [
+      [
+        "page=1",
+        "needs_ocr"
+      ],
+      [
+        "page=2",
+        "needs_ocr"
+      ],
+      [
+        "page=3",
+        "needs_ocr"
+      ]
+    ],
+    "html": [
+      [
+        "document=1",
+        "ok"
+      ]
+    ],
+    "office": [
+      [
+        "document=1",
+        "ok"
+      ]
+    ]
+  },
+  "engines": {
+    "tesseract": [
+      {
+        "page": 1,
+        "raster": {
+          "elapsed_ms": 1486.53,
+          "peak_rss_kib": 30776
+        },
+        "character_edits": 1,
+        "reference_characters": 97,
+        "cer": 0.0103,
+        "literal_terms": {
+          "CW-261217-A": true,
+          "青槐回传": true,
+          "备用传感器未启用": true
+        },
+        "text": "东海 虚构 仓库 冷 链 交 接 验收\n验收 编号 : CW-261217-A; 值守 点 : 北 侧 配 电 间 。\n黄 灯 闪 烁 时 只 记录 温度 ， 不 重 置 控制 器 。\n关键 证 据 : 青 槐 回 传 已 经 完成 ， 备 用 传感器 未 启用 。\n夜班 复核 应 翻 回 本 次 扫描 原件 第 1 页 。"
+      },
+      {
+        "page": 2,
+        "raster": {
+          "elapsed_ms": 771.44,
+          "peak_rss_kib": 30792
+        },
+        "character_edits": 100,
+        "reference_characters": 103,
+        "cer": 0.9709,
+        "literal_terms": {
+          "AC41": false,
+          "AC46": false,
+          "0.52": false
+        },
+        "exact_data_rows": 0,
+        "expected_data_rows": 6,
+        "full_grid_exact": false,
+        "text": "HER XT BR AAA\nnea [R= moa\nns a= oa"
+      },
+      {
+        "page": 3,
+        "raster": {
+          "elapsed_ms": 861.33,
+          "peak_rss_kib": 30572
+        },
+        "character_edits": 1,
+        "reference_characters": 67,
+        "cer": 0.0149,
+        "literal_terms": {
+          "(2.05+2.50+0.25)/3": true,
+          "(8/120)*100%": true
+        },
+        "text": "夜班 瘟 差 计算 记录\n平均 温差 = (2.05 + 2.50 + 0.25) / 3\n判定 式 : R=(8/120) * 100%\n按 区 间 上 限 判 断 ， 不 得 按 整数 四 舍 五 入 。"
+      }
+    ],
+    "paddle_full": [
+      {
+        "page": 1,
+        "text": "东湾虚构仓库冷链交接验收\n验收编号：CW-261217-A；值守点：北侧配电间。\n黄灯闪烁时只记录温度，不重置控制器。\n关键证据：青槐回传已经完成，备用传感器未启用。\n夜班复核应翻回本次扫描原件第 1 页。",
+        "elapsed_ms": 14546.45,
+        "peak_rss_kib": 2153128,
+        "peak_vram_mib": null,
+        "version": "version: 1.2.0-dev (build 13375, commit ad73927e6)",
+        "mode": "full PaddleOCR 1.8 layout + GGUF CPU",
+        "blocks": [
+          "text",
+          "text",
+          "text",
+          "text",
+          "text"
+        ],
+        "character_edits": 0,
+        "reference_characters": 97,
+        "cer": 0.0,
+        "literal_terms": {
+          "CW-261217-A": true,
+          "青槐回传": true,
+          "备用传感器未启用": true
+        }
+      },
+      {
+        "page": 2,
+        "text": "批次对照明细\n<table><tr><td>批次号</td><td>仓位</td><td>样本数</td><td>超限数</td><td>温差</td></tr><tr><td>AC41</td><td>南一</td><td>120</td><td>3</td><td>2.05</td></tr><tr><td>AC42</td><td>南二</td><td>120</td><td>0</td><td>2.50</td></tr><tr><td>AC43</td><td>北一</td><td>105</td><td>5</td><td>2.05</td></tr><tr><td>AC44</td><td>北二</td><td>150</td><td>2</td><td>0.25</td></tr><tr><td>AC45</td><td>东一</td><td>110</td><td>3</td><td>0.52</td></tr><tr><td>AC46</td><td>东二</td><td>101</td><td>0</td><td>2.25</td></tr></table>",
+        "elapsed_ms": 29936.4,
+        "peak_rss_kib": 2359840,
+        "peak_vram_mib": null,
+        "version": "version: 1.2.0-dev (build 13375, commit ad73927e6)",
+        "mode": "full PaddleOCR 1.8 layout + GGUF CPU",
+        "blocks": [
+          "paragraph_title",
+          "table"
+        ],
+        "character_edits": 393,
+        "reference_characters": 103,
+        "cer": 3.8155,
+        "literal_terms": {
+          "AC41": true,
+          "AC46": true,
+          "0.52": true
+        },
+        "exact_data_rows": 6,
+        "expected_data_rows": 6,
+        "full_grid_exact": true
+      },
+      {
+        "page": 3,
+        "text": "夜班温差计算记录\n平均温差 $ =(2.05+2.50+0.25)/3 $\n判定式： $ R=(8/120)*100\\% $\n按区间上限判断，不得按整数四舍五入。",
+        "elapsed_ms": 11046.42,
+        "peak_rss_kib": 2387440,
+        "peak_vram_mib": null,
+        "version": "version: 1.2.0-dev (build 13375, commit ad73927e6)",
+        "mode": "full PaddleOCR 1.8 layout + GGUF CPU",
+        "blocks": [
+          "text",
+          "text",
+          "text",
+          "text"
+        ],
+        "character_edits": 5,
+        "reference_characters": 67,
+        "cer": 0.0746,
+        "literal_terms": {
+          "(2.05+2.50+0.25)/3": true,
+          "(8/120)*100%": false
+        }
+      }
+    ]
+  },
+  "review_effort": "Normalized character-edit lower bound; no human time measured.",
+  "tesseract_total_wall_ms_including_container_start": 6783,
+  "search": [
+    {
+      "query": "青槐回传",
+      "path": "native.md",
+      "page": "page=1",
+      "citation": {
+        "start": 21,
+        "end": 23,
+        "hash_agreed": true
+      }
+    },
+    {
+      "query": "AC44",
+      "path": "native.md",
+      "page": "page=2",
+      "citation": {
+        "start": 47,
+        "end": 49,
+        "hash_agreed": true
+      }
+    },
+    {
+      "query": "平均温差",
+      "path": "native.md",
+      "page": "page=3",
+      "citation": {
+        "start": 64,
+        "end": 66,
+        "hash_agreed": true
+      }
+    },
+    {
+      "query": "银竹备件",
+      "path": "html.md",
+      "page": null,
+      "citation": {
+        "start": 14,
+        "end": 16,
+        "hash_agreed": true
+      }
+    },
+    {
+      "query": "蓝杉巡检",
+      "path": "office.md",
+      "page": null,
+      "citation": {
+        "start": 12,
+        "end": 14,
+        "hash_agreed": true
+      }
+    },
+    {
+      "query": "枫桥复核",
+      "path": "scan-reviewed.md",
+      "page": "page=1",
+      "citation": {
+        "start": 4,
+        "end": 6,
+        "hash_agreed": true
+      }
+    }
+  ],
+  "paddle_setup": {
+    "mode": "full PaddleOCR 1.8 layout + GGUF CPU",
+    "engine": "version: 1.2.0-dev (build 13375, commit ad73927e6)",
+    "threads": 6,
+    "startup_ms": 3152.97,
+    "image_max_tokens": 2048,
+    "paddle_layout_process_peak_rss_kib": 1062528
+  },
+  "fixture_note": "same fixture-generation code and settings; M3/Tesseract/MCP and Paddle captured in separate runs. Paddle inference ran during other verification; timings are observations, not isolated throughput."
+}
