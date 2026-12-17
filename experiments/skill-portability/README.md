@@ -9,6 +9,14 @@ safety allowlist for the isolated synthetic fixture, not a different set of
 tools for different models or conditions. All writes are limited to a
 fresh disposable project. No external inference or user documents.
 
+All conditions use Ollama's generic JSON mode (not model-specific native tool
+calling), eight turns including the final answer, temperature 0, a 12,288
+token context and 384 tokens per turn. Discovery is the real MCP schema for
+the same seven allowed tools, shown up front. The original Skill, deployments
+reference and handoff reference are included verbatim in the two Skill arms.
+Malformed or unsupported actions, length/repetition stops and exhausted turns
+are failures, not opportunities for the harness to repair an answer.
+
 ## Factors
 
 | Arm | Repository Skill and relevant references | Tool / schema descriptions |
@@ -38,6 +46,7 @@ synthetic copies and no previous arm's history.
 
 ```sh
 ./node_modules/.bin/tsc -b mcp
+node --test experiments/skill-portability/*.test.mjs
 ollama pull qwen2.5:0.5b
 ollama pull qwen2.5:3b
 ollama pull gemma3:1b

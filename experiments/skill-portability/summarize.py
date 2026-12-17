@@ -4,6 +4,7 @@ import argparse
 from collections import Counter, defaultdict
 import json
 from pathlib import Path
+from statistics import median
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
@@ -35,12 +36,16 @@ def main():
             group = cells[model, arm]
             stop = Counter(str(item["stop"]) for item in group)
             errors = sum(entry.get("isError", False) is True for item in group for entry in item["trace"])
+            called = sum(bool(item["trace"]) for item in group)
             passed = sum(item["score"]["success"] for item in group)
             facts = sum(item["score"]["finalCorrect"] for item in group)
             substeps = sum(item["score"]["stepsPassed"] for item in group)
             max_steps = sum(item["score"]["stepsTotal"] for item in group)
+            first_tokens = [item["turns"][0].get("prompt_eval_count") for item in group if item["turns"]]
+            first_tokens = [x for x in first_tokens if isinstance(x, int)]
             print(f"  {arm:11} full={passed}/{len(group)} final={facts}/{len(group)} "
-                  f"steps={substeps}/{max_steps} tool_errors={errors} stop={dict(stop)}")
+                  f"steps={substeps}/{max_steps} called={called}/{len(group)} tool_errors={errors} "
+                  f"median_first_prompt_tokens={median(first_tokens) if first_tokens else 'NA'} stop={dict(stop)}")
             print(" " * 14 + " ".join(
                 f'{i.get("caseId", i.get("case"))}={int(i["score"]["success"])}'
                 for i in sorted(group, key=lambda x: x.get("caseId", x.get("case")))))

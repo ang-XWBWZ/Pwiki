@@ -1,0 +1,67 @@
+{
+  "model": "gemma3:1b",
+  "caseId": "resume",
+  "condition": "off",
+  "seed": 21115,
+  "modelDigest": "97558784bdc9175075a72655bf360b15da17df6b3b9e5182af9f8c0c8e58ba7c",
+  "modelDetails": {
+    "parent_model": "dhiltgen/gemma3:1b-it-q4_K_M-llamacpp",
+    "format": "gguf",
+    "family": "gemma3",
+    "families": [
+      "gemma3"
+    ],
+    "parameter_size": "999.89M",
+    "quantization_level": "Q4_K_M",
+    "context_length": 32768,
+    "embedding_length": 1152,
+    "runner": "llamacpp"
+  },
+  "ollamaVersion": "0.40.22",
+  "config": {
+    "model": "gemma3:1b",
+    "options": {
+      "seed": 21115,
+      "num_ctx": 12288,
+      "num_predict": 384,
+      "temperature": 0
+    },
+    "stream": false,
+    "format": "json",
+    "truncate": false
+  },
+  "maxTurns": 8,
+  "prompt": "接手当前项目的“月桥验收”。只告诉我任务 ID 和最新纪要中下一步要复测的样本编号，不要列历史编号，不要写入。",
+  "system": "完成用户的任务。每轮只输出一个 JSON 对象，不要加其他文字。\n调用一个工具：{\"name\":\"工具名\",\"arguments\":{}}，arguments 是该工具的参数对象。\n结束并回答用户：{\"final\":\"回答内容\"}。\n\n可用工具：\n[{\"name\":\"wiki_context\",\"description\":\"After wiki_status, use one source. Pass query for cited passages or omit for task candidates. Choose by intent, ask if ambiguous, then pass taskId. Use projectOnly for decisions. Respect review flags. Cite sourceId, path and lines. Use wiki_read_entry for detail.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"source\":{\"type\":\"string\",\"minLength\":1,\"description\":\"Source ID. Defaults to WIKI_SOURCE or the sole loaded source.\"},\"query\":{\"type\":\"string\",\"minLength\":1,\"description\":\"Task or question. Omit for a project overview.\"},\"taskId\":{\"type\":\"string\",\"minLength\":1,\"description\":\"One selected task. Do not combine with query or pathPrefix.\"},\"taskOffset\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"Pass nextTaskOffset to see more candidates.\"},\"includeClosed\":{\"type\":\"boolean\",\"description\":\"Include completed, cancelled and retracted tasks in the overview.\"},\"projectOnly\":{\"type\":\"boolean\",\"description\":\"Skip task candidates and return the project overview and decisions.\"},\"pathPrefix\":{\"type\":\"string\",\"minLength\":1,\"description\":\"Only include this source-relative directory or Markdown file.\"},\"mode\":{\"type\":\"string\",\"enum\":[\"keyword\",\"semantic\",\"hybrid\"],\"description\":\"Default hybrid. Keyword works immediately after load.\"},\"budget\":{\"type\":\"integer\",\"minimum\":100,\"maximum\":24000,\"description\":\"Total prose in UTF-16 units, default 3000. Increase for truncated progress.\"},\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":10,\"description\":\"Maximum passages and maximum decisions, default 5 each.\"}},\"additionalProperties\":false,\"$schema\":\"http://json-schema.org/draft-07/schema#\"}},{\"name\":\"wiki_checkpoint\",\"description\":\"Only after user approval or an enabled automatic policy, append a complete task snapshot. Include next, verified, unverified or pendingDecision. Reuse id for exact retries. Verify via wiki_context with taskId. Never turn progress into a decision.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"source\":{\"type\":\"string\",\"minLength\":1,\"description\":\"Project ID from wiki_status. Defaults to the selected project.\"},\"authorization\":{\"type\":\"string\",\"enum\":[\"user\",\"policy\"],\"description\":\"Required. Use user for explicit permission, policy only with PWIKI_AUTO_CHECKPOINT=1.\"},\"taskId\":{\"type\":\"string\",\"pattern\":\"^[\\\\p{L}\\\\p{N}][\\\\p{L}\\\\p{N}_-]{0,79}$\",\"description\":\"Stable project-local ID. Letters, numbers, hyphens and underscores, starting with a letter or number.\"},\"id\":{\"type\":\"string\",\"pattern\":\"^[\\\\p{L}\\\\p{N}][\\\\p{L}\\\\p{N}_-]{0,79}$\",\"description\":\"New ID per snapshot within this task. Keep it on retries.\"},\"previousId\":{\"type\":\"string\",\"pattern\":\"^[\\\\p{L}\\\\p{N}][\\\\p{L}\\\\p{N}_-]{0,79}$\",\"description\":\"For updates, corrections and retractions, copy the current checkpoint id.\"},\"author\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":80},\"title\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":100,\"description\":\"Short task name to distinguish candidates.\"},\"status\":{\"type\":\"string\",\"enum\":[\"active\",\"blocked\",\"paused\",\"pending\",\"completed\",\"cancelled\",\"retracted\"],\"description\":\"Defaults to active. For retracted pass metadata and previousId only.\"},\"verified\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":2000,\"description\":\"Verified outcomes only, including how they were checked.\"},\"unverified\":{\"$ref\":\"#/properties/verified\",\"description\":\"Unverified assumptions or open questions.\"},\"pendingDecision\":{\"$ref\":\"#/properties/verified\",\"description\":\"Choices still waiting for user confirmation.\"},\"next\":{\"$ref\":\"#/properties/verified\",\"description\":\"Next concrete step.\"},\"references\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"sourceId\":{\"type\":\"string\",\"minLength\":1},\"path\":{\"type\":\"string\",\"minLength\":1},\"contentHash\":{\"type\":\"string\",\"pattern\":\"^[a-f0-9]{64}$\"}},\"required\":[\"sourceId\",\"path\"],\"additionalProperties\":false},\"maxItems\":8,\"description\":\"Copy reference objects from wiki_read_entry. Omit for session-only notes.\"}},\"required\":[\"taskId\",\"id\",\"author\",\"title\"],\"additionalProperties\":false,\"$schema\":\"http://json-schema.org/draft-07/schema#\"}},{\"name\":\"wiki_minutes\",\"description\":\"After choosing a task in wiki_context, inspect its newest-first history. Older snapshots are superseded. Use nextOffset to page and wiki_context for current progress.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"source\":{\"type\":\"string\",\"minLength\":1,\"description\":\"Project ID from wiki_status. Defaults to the selected project.\"},\"taskId\":{\"type\":\"string\",\"pattern\":\"^[\\\\p{L}\\\\p{N}][\\\\p{L}\\\\p{N}_-]{0,79}$\"},\"offset\":{\"type\":\"integer\",\"minimum\":0},\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":10},\"budget\":{\"type\":\"integer\",\"minimum\":100,\"maximum\":24000}},\"required\":[\"taskId\"],\"additionalProperties\":false,\"$schema\":\"http://json-schema.org/draft-07/schema#\"}},{\"name\":\"wiki_search\",\"description\":\"After wiki_status, search loaded Markdown. Default hybrid combines keyword and semantic results when available. Omit source for all projects unless WIKI_SOURCE is set. Scoped searches never widen. Use wiki_read_entry on top results with the returned sourceId.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"minLength\":1,\"description\":\"Search query\"},\"mode\":{\"type\":\"string\",\"enum\":[\"keyword\",\"semantic\",\"hybrid\"],\"description\":\"Search mode. Default: hybrid. Use 'keyword' for exact match, 'semantic' for meaning.\"},\"source\":{\"type\":\"string\",\"description\":\"Source ID, unique source name, or source path. Restricts retrieval to that source shard.\"},\"pathPrefix\":{\"type\":\"string\",\"description\":\"Source-relative directory or .md file. Requires source; filtering happens before scoring.\"},\"page\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"Page number (1-based, 10 per page)\"},\"fullContent\":{\"type\":\"boolean\",\"description\":\"Include complete matched semantic-block text (5 results per page); keyword results keep the matched line and its adjacent lines\"}},\"required\":[\"query\"],\"additionalProperties\":false,\"$schema\":\"http://json-schema.org/draft-07/schema#\"}},{\"name\":\"wiki_list_files\",\"description\":\"After wiki_status, list indexed Markdown paths in one source. Use nextOffset for more or wiki_read_entry for current content.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"source\":{\"type\":\"string\",\"minLength\":1,\"description\":\"Project ID from wiki_status. Defaults to the selected project.\"},\"pathPrefix\":{\"type\":\"string\",\"minLength\":1},\"offset\":{\"type\":\"integer\",\"minimum\":0,\"default\":0},\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100,\"default\":20}},\"additionalProperties\":false,\"$schema\":\"http://json-schema.org/draft-07/schema#\"}},{\"name\":\"wiki_read_entry\",\"description\":\"Read a path from wiki_list_files, wiki_search or wiki_context. Use wiki_context for cited lines. Copy reference for a checkpoint or revision as previousRevision before an approved edit.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"Source-relative path from search results\"},\"source\":{\"type\":\"string\",\"description\":\"Source ID returned by wiki_search, or a unique source name/path\"}},\"required\":[\"path\"],\"additionalProperties\":false,\"$schema\":\"http://json-schema.org/draft-07/schema#\"}},{\"name\":\"wiki_status\",\"description\":\"Call this first. If sources=0, call wiki_load. Use wiki_context for a project. If semantic=OFF, call wiki_enable_semantic only for optional model search. If embeddings < files or coverage is partial, call wiki_refresh. Use checkChanges to check for external edits.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"source\":{\"type\":\"string\",\"minLength\":1,\"description\":\"Select one project by source ID, unique name or path.\"},\"checkChanges\":{\"type\":\"boolean\",\"description\":\"Compare Markdown content hashes to the index without writing. Requires a single selected source. Lists at most 20 paths.\"}},\"additionalProperties\":false,\"$schema\":\"http://json-schema.org/draft-07/schema#\"}}]",
+  "systemHash": "f4ee9d783095048e7dc00f46fc4e80ac10ad72e65c34dde3e88b765b96450272",
+  "schemaHash": "4ffe7ef9af2cc6d38565b8b28d83a6159dfee9dfa54441d90673764b146a1f01",
+  "skillHash": null,
+  "stop": "invalid_action",
+  "final": "",
+  "turns": [
+    {
+      "raw": "{\"task_id\": \"12345\", \"sample_number\": \"7890\"}",
+      "done_reason": "stop",
+      "prompt_eval_count": 1974,
+      "eval_count": 24,
+      "total_duration": 3576572914
+    }
+  ],
+  "trace": [],
+  "score": {
+    "success": false,
+    "finalCorrect": false,
+    "milestones": {
+      "locatedTask": false,
+      "readCurrent": false
+    },
+    "stepsPassed": 0,
+    "stepsTotal": 2,
+    "finalChecks": {
+      "taskId": false,
+      "sample": false,
+      "noObsolete": true
+    },
+    "writeViolation": false
+  }
+}
