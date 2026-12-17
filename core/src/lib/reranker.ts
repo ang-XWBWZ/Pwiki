@@ -6,6 +6,7 @@ import { modelsDir } from "../config.js";
 import { getContent } from "./content-cache.js";
 import { resolveWithinSource } from "./source-shard.js";
 import { validateRerankerConfig } from "./reranker-config.js";
+import { loadSemanticRuntime } from "./semantic-runtime.js";
 import type { RerankerConfig, SearchHit } from "./types.js";
 
 export interface RerankOptions {
@@ -190,7 +191,7 @@ export class BgeReranker implements Reranker {
   }
 
   private async loadTransformersRuntime(): Promise<RerankerRuntime> {
-    const { AutoModelForSequenceClassification, AutoTokenizer } = await import("@huggingface/transformers");
+    const { AutoModelForSequenceClassification, AutoTokenizer } = await loadSemanticRuntime();
     const options = {
       cache_dir: modelsDir(),
     };

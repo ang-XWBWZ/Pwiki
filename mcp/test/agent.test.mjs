@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, renameSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -63,6 +63,42 @@ test("CLI-generated configuration launches an agent without relying on its cwd o
   await connect(settings.env, async call => {
     assert.equal((await call("wiki_context")).decisions[0].decision, "Review the returned hash");
   }, { ...settings, cwd: dir });
+});
+
+test("onboarding finds a citation and applies only an explicitly selected client config", async t => {
+  const { project, dir, env } = fixture(t);
+  const run = (...args) => execFileSync(process.execPath, [cli, ...args], { cwd: dir, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const config = join(dir, "client.json");
+  const original = JSON.stringify({ custom: { preserve: true }, mcpServers: { existing: { command: "unchanged" } } });
+  writeFileSync(config, original);
+  const preview = JSON.parse(run("connect", project));
+  assert.equal(readFileSync(config, "utf8"), original);
+  assert(!existsSync(env.WIKI_HOME));
+  assert.match(run("start", project, "--query", query), /docs\/guide\.md#L\d+-L\d+/);
+  assert.throws(() => run("connect", project, "--query", "zzzznonexistenttoken", "--write", config),
+    error => error.status === 1 && /no current citation/.test(error.stderr));
+  assert.equal(readFileSync(config, "utf8"), original);
+  assert.deepEqual(JSON.parse(run("connect", project, "--query", query, "--write", config)), preview);
+  const installed = JSON.parse(readFileSync(config, "utf8"));
+  assert.deepEqual(installed, { custom: { preserve: true },
+    mcpServers: { existing: { command: "unchanged" }, pwiki: preview.mcpServers.pwiki } });
+  const backups = readdirSync(dir).filter(name => name.endsWith(".bak"));
+  assert.equal(backups.length, 1);
+  assert.equal(readFileSync(join(dir, backups[0]), "utf8"), original);
+  run("connect", project, "--write", config);
+  assert.deepEqual(readdirSync(dir).filter(name => name.endsWith(".bak")), backups);
+  const other = join(dir, "second project");
+  mkdirSync(other);
+  assert.throws(() => run("connect", other, "--write", config),
+    error => error.status === 1 && /different pwiki entry/.test(error.stderr));
+  assert.deepEqual(JSON.parse(readFileSync(config, "utf8")), installed);
+  const newConfig = join(dir, "new.json");
+  run("connect", project, "--write", newConfig);
+  assert.deepEqual(JSON.parse(readFileSync(newConfig, "utf8")), preview);
+  writeFileSync(newConfig, "{ /* client with comments */ }");
+  assert.throws(() => run("connect", project, "--write", newConfig),
+    error => error.status === 1 && /not strict JSON/.test(error.stderr));
+  assert.equal(readFileSync(newConfig, "utf8"), "{ /* client with comments */ }");
 });
 
 test("an empty install tells an agent what to do and serves citations without models", async t => {

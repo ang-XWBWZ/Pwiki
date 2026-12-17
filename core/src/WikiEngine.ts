@@ -10,6 +10,7 @@ import * as cfg from "./lib/store-config.js";
 import * as idx from "./lib/store-index.js";
 import * as vec from "./lib/store-vectors.js";
 import * as emb from "./lib/embedder.js";
+import { loadSemanticRuntime } from "./lib/semantic-runtime.js";
 import * as cache from "./lib/content-cache.js";
 import { BgeReranker, type Reranker } from "./lib/reranker.js";
 import { getRerankerConfig, validateRerankerConfig } from "./lib/reranker-config.js";
@@ -812,6 +813,10 @@ export class WikiEngine {
   // ═══════════════ Semantic ═══════════════
 
   get semanticEnabled(): boolean { return cfg.getSemanticEnabled(); }
+
+  async checkSemanticRuntime(): Promise<void> {
+    await loadSemanticRuntime();
+  }
 
   async enableSemantic(modelId?: string): Promise<{ ok: boolean; msg: string }> {
     if (modelId) {

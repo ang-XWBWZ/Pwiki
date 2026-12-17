@@ -13,6 +13,7 @@ import {
   setRerankerConfig,
 } from "@llangtop/pwiki-core";
 import type { EmbeddingDtype, EmbeddingPooling, RerankerConfig, SearchMode } from "@llangtop/pwiki-core";
+import { installClientConfig, verifyLocalConnection } from "./onboarding.js";
 
 // Console encoding fix for Windows
 if (process.platform === "win32") {
@@ -59,8 +60,11 @@ function loadedSource(selector: string) {
 
 program
   .command("connect [directory]")
-  .description("Print an MCP client configuration without loading files or changing client settings")
-  .action((directory?: string) => {
+  .description("Print local MCP configuration; opt in to checking or writing it")
+  .option("--check", "Launch the generated MCP configuration and check project status")
+  .option("--query <text>", "Verify an actual keyword citation via MCP (implies --check)")
+  .option("--write <file>", "Add the generated entry to this explicit JSON client config")
+  .action(async (directory: string | undefined, options: { check?: boolean; query?: string; write?: string }) => {
     const source = directory ?? process.env.WIKI_SOURCE;
     if (source && !statSync(resolve(source), { throwIfNoEntry: false })?.isDirectory()) {
       console.error("Choose an existing Markdown directory.");
@@ -84,7 +88,46 @@ program
       ...(process.env.WIKI_MODELS_DIR ? { WIKI_MODELS_DIR: resolve(process.env.WIKI_MODELS_DIR) } : {}),
       ...(process.env.WIKI_MODEL_ID ? { WIKI_MODEL_ID: process.env.WIKI_MODEL_ID } : {}),
     };
-    console.log(JSON.stringify({ mcpServers: { pwiki: { command: process.execPath, args: [server], env } } }, null, 2));
+    const launch = { command: process.execPath, args: [server], env };
+    console.log(JSON.stringify({ mcpServers: { pwiki: launch } }, null, 2));
+    if (options.query !== undefined && (!source || !options.query.trim())) {
+      throw new Error("Choose a Markdown directory and a non-empty query to verify a citation.");
+    }
+    if (options.check || options.query !== undefined) {
+      const result = await verifyLocalConnection(launch, options.query?.trim());
+      console.error(`MCP check passed: ${result.files} indexed Markdown file(s).`);
+      if (result.citation) {
+        const c = result.citation;
+        console.error(`Verified citation: ${JSON.stringify(c.path)}#L${c.startLine}-L${c.endLine} (${c.contentHash})`);
+      }
+    }
+    if (options.write) {
+      const result = installClientConfig(options.write, launch);
+      console.error(result.changed ? `Wrote ${result.file}. Reconnect your client to load Pwiki.` : `Pwiki already configured in ${result.file}.`);
+      if (result.backup) console.error(`Backup: ${result.backup}`);
+    }
+  });
+program
+  .command("start <directory>")
+  .description("Index a Markdown project and show your first cited keyword result without a model")
+  .requiredOption("--query <text>", "A word or phrase found in your Markdown")
+  .action(async (directory: string, options: { query: string }) => {
+    const path = resolve(directory);
+    const query = options.query.trim();
+    if (!statSync(path, { throwIfNoEntry: false })?.isDirectory()) throw new Error("Choose an existing Markdown directory.");
+    if (!query) throw new Error("Give a non-empty keyword from your Markdown.");
+    const wiki = engine();
+    wiki.addSource(path);
+    const files = await wiki.loadSource(path, { keywordOnly: true });
+    if (!files) throw new Error("No Markdown files found. Choose a directory containing .md files.");
+    const result = await wiki.context({ source: path, query, mode: "keyword", limit: 3 });
+    if (!result.passages.length) throw new Error("Indexed Markdown, but no current citation matched. Try a keyword from your files.");
+    console.log(`Indexed ${files} Markdown file(s) in ${JSON.stringify(path)}.`);
+    for (const p of result.passages) {
+      const c = p.citation;
+      console.log(`\n${c.path}#L${c.startLine}-L${c.endLine}\n${p.text}${p.truncated ? "…" : ""}`);
+    }
+    console.log("\nTo use this project in an Agent: pwiki connect <directory> --query <text>");
   });
 
 // ═══════════════ search ═══════════════
@@ -651,6 +694,7 @@ program
     const models = engine().listModels();
     const model = models.find((candidate) => candidate.id === modelId) || models[0];
 
+    await engine().checkSemanticRuntime();
     console.log("=== Pwiki Setup ===");
     console.log("Model: " + model.name + " (" + modelId + ")\n");
 

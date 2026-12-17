@@ -22,13 +22,17 @@
     "test": "vitest run src"
   },
   "dependencies": {
-    "@huggingface/transformers": "^3.0.0",
     "@node-rs/jieba": "^2.0.1",
     "better-sqlite3": "13.0.2",
     "remark-parse": "^11.0.0",
-    "sharp": "^0.34.5",
     "unified": "^11.0.0",
     "unist-util-visit": "^5.0.0"
+  },
+  "peerDependencies": {
+    "@huggingface/transformers": "^3.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@huggingface/transformers": { "optional": true }
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",

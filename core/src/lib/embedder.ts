@@ -1,4 +1,5 @@
 // embedder.ts — transformers.js 语义向量封装 (v1.0)
+import { loadSemanticRuntime } from "./semantic-runtime.js";
 
 import { existsSync, statSync, mkdirSync } from "node:fs";
 import { resolve, join } from "node:path";
@@ -179,7 +180,7 @@ export function cosineSimilarity(a: number[], b: number[]): number {
 
 async function doInit(): Promise<boolean> {
   try {
-    const { pipeline: transformersPipeline, env } = await import("@huggingface/transformers");
+    const { pipeline: transformersPipeline, env } = await loadSemanticRuntime();
     const isLocal = hasLocalModel();
     if (isLocal) { env.allowLocalModels = true; }
 

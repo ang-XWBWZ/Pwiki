@@ -48,6 +48,7 @@ cat > "$PWIKI_PRIVATE_DIR/access.json" <<'GRANTS'
 {"grants":[{"subject":"reader","projectId":"demo","role":"read"},{"subject":"writer","projectId":"demo","role":"write","author":"Fixture"}]}
 GRANTS
 
+node deploy/preflight.mjs --config-only
 compose config -q
 compose up -d --no-build
 curl_mcp() { curl --silent --show-error --noproxy 127.0.0.1 --max-time 8 --cacert "$PWIKI_PRIVATE_DIR/ca.pem" "$@"; }

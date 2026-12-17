@@ -35,6 +35,12 @@ Pwiki 让你从项目文档里找出原文，带着文件、行号和内容哈�
 
 ## 快速安装
 
+| 你想做什么 | 从这里开始 |
+| --- | --- |
+| 搜本机 Markdown | 安装 CLI，在项目目录加载并查原文 |
+| 给本机 Agent 用 | 同时安装 MCP，验证一条真实引用，再重连客户端 |
+| 跨设备自托管 | [先用 Docker 跑合成资料](deploy/README.md)，再配置自己的 HTTPS、OAuth 与项目 |
+
 需要 Node.js 22 或更高版本。将 CLI 和 MCP 安装在同一个 Node.js 环境中。
 
 ```bash
@@ -52,6 +58,21 @@ pwiki resume --source .
 ```
 
 **加载后立即可用关键词检索。** 这一步不需要 API Key，也无需下载模型。若有多个项目，给 `context` 和 `resume` 指定 `--source`，可使用目录路径、唯一名称或 `pwiki status` 列出的 ID。
+
+### 下一版上手流程（源码验证中）
+
+从这个分支的仓库根目录运行 `npm ci` 和 `npm run build` 后，进入你的 Markdown 项目目录，运行：
+
+```bash
+node "/path/to/Pwiki/cli/dist/index.js" start . --query "笔记中已有的词"
+node "/path/to/Pwiki/cli/dist/index.js" connect . --query "笔记中已有的词"
+```
+
+第一条只建关键词索引，显示原文、文件名和行号。第二条用生成的配置启动一个真实本地 MCP 会话，核对搜索结果里的引用；它不代表你的 Agent 客户端已读到配置。把生成的配置加到客户端后重连，对 Agent 说：「用 Pwiki 查这个词，给我原文、文件和行号。」看到自己的原文才算接通。
+
+命令默认不写客户端设置。支持 `mcpServers` 的严格 JSON 文件可显式加 `--write /path/to/client.json`，先用不带 `--write` 的命令预览。写入保留其他设置、备份原文件，并拒绝覆盖不同的现有 Pwiki 条目。关闭客户端再改配置，用完重连；TOML 或带注释的 JSON 请按客户端方式手动配置。项目路径只是本地会话的默认搜索来源，不是权限隔离。
+
+下一版 npm 安装默认不拉语义推理运行库。只有要用语义检索或精排时，才在同一个 Node 环境运行 `npm install -g "@huggingface/transformers@^3"`。已有模型和向量无需仅因这个变化重建。源码和 Docker 构建仍带推理依赖。这些变化尚不在已发布的 npm 1.5.0 包中。
 
 ### 启用语义和混合检索
 

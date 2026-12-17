@@ -2,6 +2,17 @@
 
 这一目录封装已有的 HTTPS Streamable HTTP 入口，保留仓库原有的本地 stdio。默认只发布到宿主机 `127.0.0.1`。不会启动身份提供方或发布公开端口；外部 OAuth 是管理员配置，仓库里的合成身份只用于测试。
 
+## 第一次使用：先跑示例，再接真实项目
+
+只为同机 Agent 查笔记时，走 [本地 stdio 快速安装](../README.md#快速安装)，不需要 Docker、证书或身份提供方。需要自托管 HTTPS 时，在 Linux 或 WSL 中用普通用户、从仓库根目录跑：
+
+```sh
+docker build -t pwiki-mcp:local -f deploy/Dockerfile .
+bash deploy/smoke.sh
+```
+
+这条演练使用合成笔记和临时证书，不碰你的项目或身份提供方，也不向局域网开放。成功后再配置真实证书、OAuth 与独立项目目录，不要把冒烟测试的身份配置拿来部署。依赖和覆盖场景见 [本机 Compose 冒烟](#3-本机-compose-冒烟)。
+
 ## 1. 构建镜像
 
 在仓库根目录执行：
@@ -14,7 +25,7 @@ docker build --pull -t pwiki-mcp:local -f deploy/Dockerfile .
 
 ## 2. 准备三个独立目录
 
-从 [M2 部署说明](../mcp/remote/README.md) 取服务器 JSON 和访问授权示例。目录不能互相嵌套，来源和凭据在容器里只读，数据目录持久化。
+将 [Docker 服务器模板](server.example.json) 复制到凭据目录并命名为 `server.json`，修改其中的身份提供方、文件名和客户端地址。按 [M2 部署说明](../mcp/remote/README.md) 写 `access.json`。不要把真实密钥写进模板或命令行。目录不能互相嵌套，来源和凭据在容器里只读，数据目录持久化。
 
 | 宿主机变量 | 容器路径 | 内容 |
 | --- | --- | --- |
@@ -34,10 +45,12 @@ export PWIKI_UID="$(id -u)" PWIKI_GID="$(id -g)"
 export PWIKI_PRIVATE_DIR=/absolute/path/to/private
 export PWIKI_SOURCE_DIR=/absolute/path/to/sources
 export PWIKI_DATA_DIR=/absolute/path/to/state
-docker compose -f deploy/compose.yml config -q
+node deploy/preflight.mjs
 docker compose -f deploy/compose.yml up -d --no-build
 docker compose -f deploy/compose.yml port pwiki 8443
 ```
+
+预检从宿主机检查挂载目录是否重叠、当前用户能否访问、密钥文件所有者与权限、证书 SAN/有效期、镜像和 Compose 配置。不启动容器，不读取 OAuth 密钥正文，不联系身份提供方。只检查本地配置时加 `--config-only`。请以和 `PWIKI_UID` 相同的非 root 用户执行；绑定目录内的配置路径使用普通目录和文件，不用符号链接。预检通过不代表证书链被客户端信任、Docker 用户映射一致、OAuth 正常或端口已绑定，这些要在启动后验证。
 
 无令牌的 MCP POST 请求应得到 401 和 `WWW-Authenticate`，用于标准 OAuth 发现。看到容器启动不等于真机验收完成。
 

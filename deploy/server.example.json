@@ -1,0 +1,21 @@
+{
+  "resourceUrl": "https://127.0.0.1:8443/mcp",
+  "tls": {
+    "certFile": "/etc/pwiki/fullchain.pem",
+    "keyFile": "/etc/pwiki/key.pem"
+  },
+  "oauth": {
+    "issuer": "https://id.example/realms/pwiki",
+    "introspectionUrl": "https://id.example/realms/pwiki/protocol/openid-connect/token/introspect",
+    "clientId": "pwiki-resource",
+    "clientSecretFile": "/etc/pwiki/introspection.secret"
+  },
+  "accessFile": "/etc/pwiki/access.json",
+  "projects": [
+    {
+      "id": "notes",
+      "sourcePath": "/srv/pwiki/sources/notes",
+      "dataDir": "/srv/pwiki/state/notes"
+    }
+  ]
+}
