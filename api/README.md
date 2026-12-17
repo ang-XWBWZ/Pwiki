@@ -77,6 +77,11 @@ API 端不应：
 同名相对路径必须通过 `sourceId` 消歧；`..`、绝对路径和 source 外路径直接返回
 `INVALID_PATH`。
 
+版本化编辑：读取返回完整 Markdown 的 `contentHash`。保存正文、改标题、移动和删除
+都接受 `expectedContentHash`。同一数据目录下遵守工作区锁的客户端会在写前比对当前原文，
+版本不符或原位置消失时返回 `409 ENTRY_CHANGED`，不执行该修改。Web 默认带上该字段；
+旧客户端省略字段仍可写，但没有版本保护。该合约不替代多端同步，也不能检测内容恢复到同一哈希的 ABA。
+
 领域知识文件使用独立的 `areaId`，对应服务端的
 `<WIKI_HOME>/areas/<areaId>.md`，不属于任何 loaded source，不参与 BM25、embedding
 或 refresh。`PUT` 使用完整替换语义，请求体为

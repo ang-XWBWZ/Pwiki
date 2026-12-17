@@ -390,16 +390,8 @@ export class PwikiApiService {
     const source = this.requireSource(request?.source);
     const relPath = requiredMarkdownPath(request?.relPath, "relPath");
     const content = boundedText(request?.content, "content", 2_000_000);
-    const expected = request?.expectedContentHash;
-    if (expected !== undefined && (typeof expected !== "string" || !/^[a-f0-9]{64}$/.test(expected))) {
-      throw new PwikiApiError("INVALID_REQUEST", "expectedContentHash must be a SHA-256 hash");
-    }
-    return withWorkspaceWrite(async () => {
-      const current = this.engine.readEntry(relPath, source.id);
-      if (expected !== undefined && (!current || markdownHash(current.content) !== expected)) {
-        throw new PwikiApiError("ENTRY_CHANGED", "The file changed, moved or was deleted. Read it again before saving.");
-      }
-      if (!current || !(await this.engine.modifyEntry(source.path, relPath, content))) {
+    return this.withEntryWrite(source.id, relPath, request?.expectedContentHash, async () => {
+      if (!(await this.engine.modifyEntry(source.path, relPath, content))) {
         throw new PwikiApiError("ENTRY_NOT_FOUND", "entry could not be modified");
       }
       const entry = this.readEntry(source.id, relPath);
@@ -413,12 +405,14 @@ export class PwikiApiService {
     const source = this.requireSource(request?.source);
     const relPath = requiredMarkdownPath(request?.relPath, "relPath");
     const title = boundedText(request?.title, "title", 300);
-    if (!(await this.engine.renameEntry(relPath, title, source.id))) {
-      throw new PwikiApiError("ENTRY_NOT_FOUND", "entry could not be renamed");
-    }
-    const entry = this.readEntry(source.id, relPath);
-    if (!entry) throw new PwikiApiError("INTERNAL", "entry was renamed but could not be read", 500, true);
-    return entry;
+    return this.withEntryWrite(source.id, relPath, request?.expectedContentHash, async () => {
+      if (!(await this.engine.renameEntry(relPath, title, source.id))) {
+        throw new PwikiApiError("ENTRY_NOT_FOUND", "entry could not be renamed");
+      }
+      const entry = this.readEntry(source.id, relPath);
+      if (!entry) throw new PwikiApiError("INTERNAL", "entry was renamed but could not be read", 500, true);
+      return entry;
+    });
   }
 
   async moveEntry(request: MoveEntryRequest): Promise<ApiEntry> {
@@ -426,22 +420,39 @@ export class PwikiApiService {
     const source = this.requireSource(request?.source);
     const relPath = requiredMarkdownPath(request?.relPath, "relPath");
     const newRelPath = requiredMarkdownPath(request?.newRelPath, "newRelPath");
-    if (!(await this.engine.moveEntry(relPath, newRelPath, source.id))) {
-      throw new PwikiApiError("ENTRY_NOT_FOUND", "entry could not be moved; destination may already exist");
-    }
-    const entry = this.readEntry(source.id, newRelPath);
-    if (!entry) throw new PwikiApiError("INTERNAL", "entry was moved but could not be read", 500, true);
-    return entry;
+    return this.withEntryWrite(source.id, relPath, request?.expectedContentHash, async () => {
+      if (!(await this.engine.moveEntry(relPath, newRelPath, source.id))) {
+        throw new PwikiApiError("ENTRY_NOT_FOUND", "entry could not be moved; destination may already exist");
+      }
+      const entry = this.readEntry(source.id, newRelPath);
+      if (!entry) throw new PwikiApiError("INTERNAL", "entry was moved but could not be read", 500, true);
+      return entry;
+    });
   }
 
   async deleteEntry(request: DeleteEntryRequest): Promise<DeleteEntryResult> {
     this.assertSourceManagement();
     const source = this.requireSource(request?.source);
     const relPath = requiredMarkdownPath(request?.relPath, "relPath");
-    if (!(await this.engine.deleteEntry(relPath, source.id))) {
-      throw new PwikiApiError("ENTRY_NOT_FOUND", "entry could not be deleted");
+    return this.withEntryWrite(source.id, relPath, request?.expectedContentHash, async () => {
+      if (!(await this.engine.deleteEntry(relPath, source.id))) {
+        throw new PwikiApiError("ENTRY_NOT_FOUND", "entry could not be deleted");
+      }
+      return { sourceId: source.id, relPath };
+    });
+  }
+
+  private withEntryWrite<T>(sourceId: string, path: string, expected: unknown, work: () => Promise<T>): Promise<T> {
+    if (expected !== undefined && (typeof expected !== "string" || !/^[a-f0-9]{64}$/.test(expected))) {
+      throw new PwikiApiError("INVALID_REQUEST", "expectedContentHash must be a SHA-256 hash");
     }
-    return { sourceId: source.id, relPath };
+    return withWorkspaceWrite(async () => {
+      const current = expected === undefined ? undefined : this.engine.readEntry(path, sourceId);
+      if (expected !== undefined && (!current || markdownHash(current.content) !== expected)) {
+        throw new PwikiApiError("ENTRY_CHANGED", "The file changed, moved or was deleted. Read it again before editing.");
+      }
+      return work();
+    });
   }
 
   listModels(): ApiModel[] {

@@ -88,7 +88,19 @@ try {
   await desktop.waitForFunction(key => document.querySelector("#console-decisions")?.textContent?.includes(key), b.key);
   assert(!((await desktop.locator("#console-decisions").innerText()).includes(a.key)));
 
+  const management = await browser.newPage({ viewport: { width: 1360, height: 900 }, serviceWorkers: "block" });
+  management.on("pageerror", error => errors.push(String(error)));
+  await management.goto(url);
+  await management.locator('[data-file-path="guide.md"]').first().click();
+  await management.locator("#document-more-button").click();
+  await management.locator("#delete-entry-button").waitFor();
   await writeFile(a.file, a.doc.replace("8°C", "6°C"));
+  management.once("dialog", dialog => dialog.accept());
+  const staleDelete = management.waitForResponse(r => r.request().method() === "DELETE" && r.url().endsWith("/api/v1/entry"));
+  await management.locator("#delete-entry-button").click();
+  assert.equal((await staleDelete).status(), 409);
+  await awaitText(management, "#toast", "未执行操作");
+  assert((await readFile(a.file, "utf8")).includes("6°C"));
   await desktop.locator("#console-source").selectOption(a.id);
   await awaitText(desktop, "#console-decisions", "待复核");
   assert(!((await desktop.locator("#console-decisions").innerText()).includes(a.sentence)));
@@ -105,6 +117,10 @@ try {
   await awaitText(desktop, "#toast", "当前草稿保留");
   assert.equal(await desktop.locator("#entry-editor").inputValue(), "# 尚未保存的草稿");
   assert((await readFile(a.file, "utf8")).includes("6°C"));
+  await desktop.locator("#document-more-button").click();
+  await desktop.locator("#delete-entry-button").click();
+  await awaitText(desktop, "#toast", "不会丢弃未保存的草稿");
+  assert.equal(await desktop.locator("#entry-editor").inputValue(), "# 尚未保存的草稿");
   assert(!((await desktop.evaluate(() => localStorage.getItem("pwiki-search-history"))).includes("DO_NOT_REPLAY_OLD_EXCERPT")));
   await desktop.locator("#focus-search").click();
   await desktop.locator("#search-history summary").click();

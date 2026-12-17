@@ -173,30 +173,26 @@ export interface CreateEntryRequest {
   content?: string;
 }
 
-export interface ModifyEntryRequest {
+export interface EntryMutationTarget {
   source: string;
   relPath: string;
-  content: string;
   /** Reject if the current full file no longer matches what the editor opened. */
   expectedContentHash?: string;
 }
 
-export interface RenameEntryRequest {
-  source: string;
-  relPath: string;
+export interface ModifyEntryRequest extends EntryMutationTarget {
+  content: string;
+}
+
+export interface RenameEntryRequest extends EntryMutationTarget {
   title: string;
 }
 
-export interface MoveEntryRequest {
-  source: string;
-  relPath: string;
+export interface MoveEntryRequest extends EntryMutationTarget {
   newRelPath: string;
 }
 
-export interface DeleteEntryRequest {
-  source: string;
-  relPath: string;
-}
+export type DeleteEntryRequest = EntryMutationTarget;
 
 export interface DeleteEntryResult {
   sourceId: string;

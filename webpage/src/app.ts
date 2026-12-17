@@ -1601,11 +1601,40 @@ function setViewMode(mode: ViewMode): void {
 }
 
 const pendingEntrySaves = new WeakSet<ApiEntry>();
+let pendingEntryManagement = false;
+
+function canManageEntry(entry: ApiEntry): boolean {
+  if (pendingEntryManagement || pendingEntrySaves.has(entry)) {
+    notify("文件操作还没完成，请稍后再试。", true);
+    return false;
+  }
+  if (state.dirty || !entry.contentHash) {
+    notify("请先保存并核对当前文档；不会丢弃未保存的草稿。", true);
+    return false;
+  }
+  return true;
+}
+
+async function runEntryManagement<T>(work: () => Promise<T>): Promise<T> {
+  pendingEntryManagement = true;
+  const editors = [elements.entryEditor, elements.liveEntryEditor];
+  const previous = editors.map(editor => editor.readOnly);
+  editors.forEach(editor => { editor.readOnly = true; });
+  try { return await work(); }
+  finally {
+    editors.forEach((editor, index) => { editor.readOnly = previous[index]; });
+    pendingEntryManagement = false;
+  }
+}
+
+function notifyEntryManagementFailure(error: { code: string; message: string }): void {
+  notify(error.code === "ENTRY_CHANGED" ? "文件已变更、移动或删除，未执行操作。请重新打开原文核对。" : error.message, true);
+}
 
 async function saveEntry(): Promise<void> {
   const source = state.selectedSource;
   const entry = state.entry;
-  if (!source || !entry || pendingEntrySaves.has(entry)) return;
+  if (!source || !entry || pendingEntryManagement || pendingEntrySaves.has(entry)) return;
   if (entry.truncated || !entry.contentHash) {
     notify("当前只读到了部分内容或缺少版本标记。不能覆盖保存。", true);
     return;
@@ -1640,12 +1669,15 @@ async function renameEntry(): Promise<void> {
   const source = state.selectedSource;
   const entry = state.entry;
   const title = valueFromInput("rename-title");
-  if (!source || !entry || !title) return;
-  const response = await client.renameEntry({ source: source.id, relPath: entry.relPath, title });
+  if (!source || !entry || !title || !canManageEntry(entry)) return;
+  const response = await runEntryManagement(() => client.renameEntry({
+    source: source.id, relPath: entry.relPath, title, expectedContentHash: entry.contentHash,
+  }));
   if (!response.ok) {
-    notify(response.error.message, true);
+    notifyEntryManagementFailure(response.error);
     return;
   }
+  if (state.entry !== entry) { await refreshAfterMutation(); return; }
   updateWindowPath(state.activeWindowId, response.value);
   state.entry = response.value;
   state.draftContent = response.value.content;
@@ -1659,12 +1691,15 @@ async function moveEntry(): Promise<void> {
   const source = state.selectedSource;
   const entry = state.entry;
   const newRelPath = valueFromInput("move-path");
-  if (!source || !entry || !newRelPath) return;
-  const response = await client.moveEntry({ source: source.id, relPath: entry.relPath, newRelPath });
+  if (!source || !entry || !newRelPath || !canManageEntry(entry)) return;
+  const response = await runEntryManagement(() => client.moveEntry({
+    source: source.id, relPath: entry.relPath, newRelPath, expectedContentHash: entry.contentHash,
+  }));
   if (!response.ok) {
-    notify(response.error.message, true);
+    notifyEntryManagementFailure(response.error);
     return;
   }
+  if (state.entry !== entry) { await refreshAfterMutation(); return; }
   updateWindowPath(state.activeWindowId, response.value);
   state.entry = response.value;
   state.draftContent = response.value.content;
@@ -1680,14 +1715,17 @@ async function moveEntry(): Promise<void> {
 async function deleteEntry(): Promise<void> {
   const source = state.selectedSource;
   const entry = state.entry;
-  if (!source || !entry) return;
+  if (!source || !entry || !canManageEntry(entry)) return;
   if (!window.confirm(`确认删除“${entry.relPath}”吗？\n这会删除磁盘上的 Markdown 文件。`)) return;
-  const response = await client.deleteEntry({ source: source.id, relPath: entry.relPath });
+  const response = await runEntryManagement(() => client.deleteEntry({
+    source: source.id, relPath: entry.relPath, expectedContentHash: entry.contentHash,
+  }));
   if (!response.ok) {
-    notify(response.error.message, true);
+    notifyEntryManagementFailure(response.error);
     return;
   }
   removeWindow(windowKey(entry.sourceId, entry.relPath));
+  if (state.entry !== entry) { await refreshAfterMutation(); renderWorkspace(); return; }
   state.currentFolder = parentPath(entry.relPath);
   state.entry = null;
   state.draftContent = "";
