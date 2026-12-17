@@ -47,7 +47,7 @@ class QueueTest(unittest.TestCase):
         self.assertTrue(first["created"])
         job_id = first["job_id"]
         repeated = self.enqueue()
-        self.assertEqual(repeated, {"created": False, "job_id": job_id})
+        self.assertEqual(repeated, {"created": False, "job_id": job_id, "document_id": first["document_id"]})
         self.assertNotEqual(self.enqueue("beta")["job_id"], job_id)
         self.assertNotEqual(self.enqueue(version="2" * 64)["job_id"], job_id)
         q2 = self.restart()
@@ -59,6 +59,39 @@ class QueueTest(unittest.TestCase):
         # The worker only sees a snapshot, not an arbitrarily re-resolved inbox path.
         self.source.unlink()
         self.assertTrue(Path(job["source_path"]).is_file())
+
+    def test_one_logical_document_retains_originals_and_fences_older_publication(self):
+        storage = self.home / "storage"
+        first = self.enqueue()
+        lease_one = self.queue.claim("alpha", "a", self.a, VERSION)
+        self.assertEqual(native_handler(self.queue, lease_one, self.a, 60, storage, 20), "done")
+        receipt_one = self.queue.show("alpha", first["job_id"])["result"]
+        current = Path(receipt_one["markdown_path"])
+        first_bytes = current.read_bytes()
+        self.source.write_text("superseded content marker", encoding="utf-8")
+        middle = self.enqueue()
+        lease_late = self.queue.claim("alpha", "a", self.a, VERSION)
+        self.source.write_text("latest current marker", encoding="utf-8")
+        latest = self.enqueue()
+        lease_latest = self.queue.claim("alpha", "b", self.b, VERSION)
+        self.assertEqual(first["document_id"], latest["document_id"])
+        self.assertNotEqual(first["job_id"], latest["job_id"])
+        self.assertEqual(native_handler(self.queue, lease_latest, self.b, 60, storage, 20), "done")
+        self.assertEqual(native_handler(self.queue, lease_late, self.a, 60, storage, 20), "done")
+        self.assertEqual(self.queue.show("alpha", middle["job_id"])["result"]["publication"], "superseded")
+        self.assertEqual(list(current.parent.glob("*.md")), [current])
+        self.assertIn(b"latest current marker", current.read_bytes())
+        self.assertNotEqual(first_bytes, current.read_bytes())
+        self.assertEqual(len(list((storage / "alpha" / "originals").glob("*.txt"))), 3)
+        # Reverting content is a new generation, but reuses immutable extraction.
+        original = Path(receipt_one["original_path"])
+        self.source.write_bytes(original.read_bytes())
+        rollback = self.enqueue()
+        self.assertNotEqual(first["job_id"], rollback["job_id"])
+        lease_roll = self.queue.claim("alpha", "a", self.a, VERSION)
+        self.assertEqual(native_handler(self.queue, lease_roll, self.a, 60, storage, 20), "done")
+        self.assertTrue(self.queue.show("alpha", rollback["job_id"])["result"]["cache_hit"])
+        self.assertEqual(first_bytes, current.read_bytes())
 
     def test_only_one_concurrent_claim_and_two_readers_reuse_result(self):
         job = self.enqueue()["job_id"]

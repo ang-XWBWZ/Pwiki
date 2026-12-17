@@ -371,7 +371,7 @@ def render(ident, src_sha, units, original_rel):
     return ("\n".join(out) + "\n").encode()
 
 
-def ingest(root, domain, input_path, ident=None, min_chars=12):
+def ingest(root, domain, input_path, ident=None, min_chars=12, prepare_only=False):
     if not IDENTIFIER.fullmatch(domain):
         raise IngestError("Invalid domain")
     if not (0 <= min_chars <= 1000):
@@ -437,7 +437,9 @@ def ingest(root, domain, input_path, ident=None, min_chars=12):
                     "markdown": str(published.relative_to(domain_dir)), "manual": f"manual/{ident}.md",
                     "units": cached["units"], "config": config}
         current_json = stable_json(metadata)
-        if not published.exists() or regular(published) != published_data:
+        if prepare_only:
+            revision = manifests / (ident + "." + cache_key + ".revision.json")
+        if not prepare_only and (not published.exists() or regular(published) != published_data):
             atomic(published, published_data)
         if not revision.exists() or regular(revision) != current_json:
             atomic(revision, current_json)
@@ -453,9 +455,10 @@ def main(argv=None):
     p.add_argument("--input", required=True)
     p.add_argument("--document-id")
     p.add_argument("--pdf-min-chars", type=int, default=12)
+    p.add_argument("--prepare-only", action="store_true")
     args = p.parse_args(argv)
     try:
-        result = ingest(args.root, args.domain, args.input, args.document_id, args.pdf_min_chars)
+        result = ingest(args.root, args.domain, args.input, args.document_id, args.pdf_min_chars, args.prepare_only)
     except (IngestError, OSError, UnicodeError, json.JSONDecodeError) as e:
         print(f"ingest: {e}", file=sys.stderr)
         return 2

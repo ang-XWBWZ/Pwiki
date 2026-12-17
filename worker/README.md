@@ -61,3 +61,42 @@ sh worker/smoke-vector-docker.sh pwiki-worker:vector /absolute/local-model DIMEN
 ```
 
 该脚本只处理临时合成文档，验证向量计数和维度，不挂载个人知识库。
+
+### Updating an existing document
+
+A domain's inbox-relative path identifies a logical document by default. Enqueue
+the same relative path again after editing: changed content gets a new job, and
+only the newest requested job can publish to the document's single indexed
+`markdown/doc-….md` path. Exact repeat uploads at the head reuse the existing
+job; distinct logical documents with the same bytes reuse the original and
+extraction cache, not the visible document identity. Use a consistent
+`--document-id doc-your-stable-id` on **every** upload when moving or renaming a
+document, changing file extensions, or supplying a domain from separate inboxes
+where the same relative path denotes different documents. IDs are scoped to
+the domain and chosen by the local enqueue operator, not remote clients.
+
+The last published Markdown stays visible until the newest job can publish;
+a failed or pending replacement does not remove it. Superseded jobs can
+finish preparing their immutable artifacts but do not alter search or vectors.
+Check `result.publication` in `show`; `published` means the job published at that
+time, not that its version is still current. `published_markdown_sha256`
+identifies that publication. For history, use that job's original, draft and
+revision manifest; the stable Markdown path always points at the current
+publication. After refresh, an older checkpoint anchored to the stable path
+detects the content change and asks for review. Existing manual/OCR proposal
+files are not overwritten by native ingest. The Markdown replacement is atomic;
+the companion current manifest is a separate replace, and a worker retry
+reconciles the two if interrupted between them.
+
+**Before upgrading a populated domain:** stop old workers and snapshot queue
+and storage. Existing content-addressed `markdown/job-*.md` paths cannot be
+mapped back to names reliably (older submissions staged names as `source.ext`).
+The upgrade never deletes or guesses these files. Re-enqueue pending uploads
+with the new worker policy. For a legacy document, identify its old paths from
+known job receipts and compare their original hashes with the intended
+document, then enqueue and verify the new stable publication. In a maintenance
+window, only after verifying each mapping, move the confirmed legacy Markdown
+paths outside the indexed directory to a private archive and refresh. Legacy
+citations then report unavailable rather than silently resolving to the new
+file; recreate the checkpoint against the stable path after reviewing the
+new version. Do not bulk-delete or globally hide unknown legacy files.

@@ -57,6 +57,7 @@ class Lease:
     worker: str
     lease_id: str
     attempt: int
+    document_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -177,6 +178,14 @@ class Queue:
                     error TEXT, result TEXT,
                     UNIQUE(domain, sha256, extension, version)
                 );
+                CREATE TABLE IF NOT EXISTS document_heads (
+                    domain TEXT NOT NULL, document_id TEXT NOT NULL, job_id TEXT NOT NULL,
+                    generation INTEGER NOT NULL, PRIMARY KEY(domain,document_id)
+                );
+                CREATE TABLE IF NOT EXISTS document_jobs (
+                    job_id TEXT PRIMARY KEY, parser TEXT NOT NULL, document_id TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS document_job_parser ON document_jobs(parser);
                 CREATE INDEX IF NOT EXISTS job_ready ON jobs(domain,version,state,available_at,created_at,id);
             """)
 
@@ -303,22 +312,37 @@ class Queue:
             finally:
                 os.close(fd)
 
-    def enqueue(self, domain, inbox, input_name, version, max_attempts=3):
+    def enqueue(self, domain, inbox, input_name, version, max_attempts=3, document_id=None):
         domain = identifier(domain)
         if not HEX.fullmatch(version) or not 1 <= max_attempts <= 20:
             raise QueueError("Invalid parser version or retry count.")
         sha256, extension = self._stage(domain, Path(inbox), input_name)
-        fields = (domain, sha256, extension, version)
-        job_id = hashlib.sha256(json.dumps(fields, separators=(",", ":")).encode()).hexdigest()
+        document_id = ("doc-" + hashlib.sha256(os.fsencode(PurePath(input_name).as_posix())).hexdigest()[:48]
+                       if document_id is None else identifier(document_id))
+        if not document_id.startswith("doc-"):
+            raise QueueError("Explicit document ID must start with doc-.")
         with self.transaction() as con:
+            head = con.execute("""SELECT document_heads.job_id,generation,jobs.sha256,jobs.extension,document_jobs.parser
+                 FROM document_heads JOIN jobs ON jobs.id=document_heads.job_id
+                 JOIN document_jobs ON jobs.id=document_jobs.job_id WHERE document_heads.domain=? AND document_heads.document_id=?""",
+                 (domain, document_id)).fetchone()
+            if head and (head["sha256"], head["extension"], head["parser"]) == (sha256, extension, version):
+                return {"job_id": head["job_id"], "created": False, "document_id": document_id}
+            generation = (head["generation"] if head else 0) + 1
+            identity = hashlib.sha256(json.dumps((version, document_id, generation)).encode()).hexdigest()
+            fields = (domain, sha256, extension, identity)
+            job_id = hashlib.sha256(json.dumps(fields, separators=(",", ":")).encode()).hexdigest()
             t = self.now()
-            created = con.execute(
+            con.execute(
                 """INSERT INTO jobs(id,domain,sha256,extension,version,state,max_attempts,available_at,created_at)
-                   VALUES(?,?,?,?,?,'queued',?,?,?)
-                   ON CONFLICT(id) DO NOTHING""",
+                   VALUES(?,?,?,?,?,'queued',?,?,?)""",
                 (job_id, *fields, max_attempts, t, t),
-            ).rowcount == 1
-        return {"job_id": job_id, "created": created}
+            )
+            con.execute("INSERT INTO document_jobs VALUES (?,?,?)", (job_id, version, document_id))
+            con.execute("""INSERT INTO document_heads VALUES (?,?,?,?)
+                ON CONFLICT(domain,document_id) DO UPDATE SET job_id=excluded.job_id,generation=excluded.generation""",
+                (domain, document_id, job_id, generation))
+        return {"job_id": job_id, "created": True, "document_id": document_id}
 
     def claim(self, domain, worker, secret, version, ttl=60):
         identifier(domain)
@@ -336,7 +360,8 @@ class Queue:
                 (t, domain, t),
             )
             row = con.execute(
-                """SELECT * FROM jobs WHERE domain=? AND version=? AND state='queued' AND available_at<=?
+                """SELECT jobs.*, document_jobs.document_id FROM jobs LEFT JOIN document_jobs ON jobs.id=document_jobs.job_id
+                   WHERE domain=? AND COALESCE(document_jobs.parser,jobs.version)=? AND state='queued' AND available_at<=?
                    ORDER BY available_at,created_at,id LIMIT 1""",
                 (domain, version, t),
             ).fetchone()
@@ -347,7 +372,7 @@ class Queue:
                 """UPDATE jobs SET state='leased',attempts=attempts+1,lease_worker=?,lease_id=?,lease_expires=?
                    WHERE id=?""", (worker, token, t + ttl, row["id"]),
             )
-            return Lease(row["id"], domain, row["sha256"], row["extension"], version, worker, token, row["attempts"] + 1)
+            return Lease(row["id"], domain, row["sha256"], row["extension"], version, worker, token, row["attempts"] + 1, row["document_id"])
 
     def _lease_row(self, con, lease, secret, now):
         self._authorized(con, lease.domain, lease.worker, secret)
@@ -377,6 +402,44 @@ class Queue:
             con.execute("""UPDATE jobs SET state='done',result=?,error=NULL,
                 lease_worker=NULL,lease_id=NULL,lease_expires=NULL WHERE id=?""", (encoded, lease.job_id))
 
+    def publish_current(self, lease, secret, storage, result):
+        """Fence the only mutable index file against revoked/expired and superseded jobs."""
+        if lease.document_id is None:
+            return False
+        # Reuse ingest's storage validation, symlink policy, and atomic writer.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("pwiki_ingest_publication", INGEST)
+        ingest = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ingest)
+        root = storage / lease.domain
+        manifest = Path(result["manifest_path"])
+        draft = Path(result["draft_path"])
+        published = root / "markdown" / (lease.document_id + ".md")
+        if manifest.parent != root / "manifests" or draft.parent != root / "drafts":
+            raise WorkerFailure("invalid_prepared_ingest_output", retryable=False)
+        try:
+            with ingest.exclusive(root), self.transaction() as con:
+                self._lease_row(con, lease, secret, self.now())
+                head = con.execute("SELECT job_id FROM document_heads WHERE domain=? AND document_id=?",
+                                   (lease.domain, lease.document_id)).fetchone()
+                if not head or head["job_id"] != lease.job_id:
+                    return False
+                for name in ("manifests", "drafts", "markdown"):
+                    ingest.directory(root / name)
+                machine = ingest.regular(draft)
+                meta = ingest.regular(manifest)
+                rendered = machine.replace(b"# Source document\n", f"# {lease.document_id}\n".encode(), 1)
+                current = manifest.parent / (lease.document_id + ".current.json")
+                # Current Markdown is authoritative for retrieval/citation. The companion
+                # file is reconstructible by retrying this immutable job revision.
+                ingest.atomic(published, rendered)
+                ingest.atomic(current, meta)
+                self._sync_directory(published.parent)
+                self._sync_directory(current.parent)
+        except ingest.IngestError as exc:
+            raise WorkerFailure("invalid_prepared_ingest_output", retryable=False) from exc
+        return hashlib.sha256(rendered).hexdigest()
+
     def fail(self, lease, secret, reason, *, retryable=True):
         with self.transaction() as con:
             now = self.now()
@@ -395,7 +458,7 @@ class Queue:
             raise QueueError("Invalid job ID.")
         with self.connection() as con:
             row = con.execute(
-                """SELECT id AS job_id,domain,sha256,extension,version,state,attempts,max_attempts,error,
+                """SELECT id AS job_id,domain,sha256,extension,COALESCE((SELECT parser FROM document_jobs WHERE job_id=jobs.id),version) AS version,state,attempts,max_attempts,error,
                           result,lease_expires,available_at FROM jobs WHERE domain=? AND id=?""", (domain, job_id),
             ).fetchone()
         if not row:
@@ -468,6 +531,8 @@ def vector_handler(queue, lease, secret, ttl, storage, deadline, native, policy)
         raise WorkerFailure("invalid_vector_document", retryable=False)
     with markdown.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    if native.get("published_markdown_sha256", digest) != digest:
+        raise WorkerFailure("vector_document_revision_changed")
     # Pin the validated configuration bytes; live config rotation cannot change a running job.
     with tempfile.NamedTemporaryFile(dir=queue.root, prefix=".vector-policy-", delete=False) as config:
         snapshot = Path(config.name)
@@ -493,10 +558,11 @@ def native_handler(queue, lease, secret, ttl, storage, timeout, ocr_lang=None, v
     source = queue.source_path(lease.domain, lease.sha256, lease.extension)
     if not source.is_file():
         return queue.fail(lease, secret, "staged_source_missing", retryable=False)
-    # Use a stable document ID so fenced-out attempts cannot create duplicate derived documents.
-    document = "job-" + hashlib.sha256((lease.sha256 + lease.extension).encode()).hexdigest()[:40]
+    document = lease.document_id or "job-" + hashlib.sha256((lease.sha256 + lease.extension).encode()).hexdigest()[:40]
     command = [sys.executable, str(INGEST), "--root", str(storage), "--domain", lease.domain,
                "--input", str(source), "--document-id", document]
+    if lease.document_id is not None:
+        command.append("--prepare-only")
     try:
         result = run_phase(queue, lease, secret, ttl, deadline, command, "native_ingest")
         if result.get("sha256") != lease.sha256 or result.get("domain") != lease.domain:
@@ -521,7 +587,14 @@ def native_handler(queue, lease, secret, ttl, storage, timeout, ocr_lang=None, v
                           "cache_hit": page["cache_hit"], "manual_review_required": True}
                          for page in proposals["pages"]]
                 result["ocr"] = {"state": "review_required", "indexed": False, "pages": pages}
-        if vector_policy is not None:
+        published = lease.document_id is None or queue.publish_current(lease, secret, storage, result)
+        if lease.document_id is not None:
+            result["publication"] = "published" if published else "superseded"
+            if not published:
+                result["markdown_path"] = None
+            else:
+                result["published_markdown_sha256"] = published
+        if published and vector_policy is not None:
             result["vector"] = vector_handler(queue, lease, secret, ttl, storage, deadline, result, vector_policy)
         queue.complete(lease, secret, result)
         return "done"
@@ -546,6 +619,7 @@ def main():
         if action == "enqueue":
             p.add_argument("--inbox", type=Path, required=True)
             p.add_argument("--input", required=True)
+            p.add_argument("--document-id", help="Explicit stable doc- ID; otherwise derived from relative input path")
             p.add_argument("--max-attempts", type=int, default=3)
         if action == "show":
             p.add_argument("--job", required=True)
@@ -566,7 +640,7 @@ def main():
         elif args.action == "enqueue":
             policy = load_vector_policy(args.vector_config, args.domain)
             version = parser_version(ocr_lang=args.ocr_lang, vector_policy=policy)
-            result = queue.enqueue(args.domain, args.inbox, args.input, version, args.max_attempts)
+            result = queue.enqueue(args.domain, args.inbox, args.input, version, args.max_attempts, args.document_id)
         elif args.action == "show":
             result = queue.show(args.domain, args.job)
         else:
