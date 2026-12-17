@@ -88,6 +88,12 @@ inspect() {
           if (!found?.citation?.path) process.exit(1);
           console.log(JSON.stringify(found.citation.path));
         } else if (found) process.exit(1);
+      } else if (action === "contract") {
+        const caps = data.capabilities;
+        if (data.deployment !== "remote" || caps?.sourceSelection !== false ||
+            caps?.serverAssignedAuthor !== true || caps?.fileEditing !== false ||
+            caps?.readDecisions !== true || caps?.saveDecisions !== false ||
+            caps?.checkpoints !== (value === "writer")) process.exit(1);
       } else process.exit(1);
     ' "$@"
 }
@@ -109,6 +115,8 @@ test "$(compose port pwiki 8443)" = "127.0.0.1:$PWIKI_HOST_PORT"
 anon=$(curl_mcp -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data "$read_request" "$PWIKI_FIXTURE_RESOURCE")
 test "$anon" = 401
 rpc fixture-reader "$read_request" | assert_json BlueJay
+rpc fixture-reader "$(request wiki_status '{}')" | inspect contract reader
+rpc fixture-writer "$(request wiki_status '{}')" | inspect contract writer
 if [[ -n "${PWIKI_WORKER_E2E_IMAGE:-}" ]]; then
     bash ops/smoke-worker-hook.sh "$PWIKI_WORKER_E2E_IMAGE" "$fixture" "$PWIKI_SOURCE_DIR/project"
     before_path=$(wait_for_term opalwinter)
