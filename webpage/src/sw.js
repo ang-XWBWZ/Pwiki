@@ -1,8 +1,10 @@
-const CACHE_NAME = "pwiki-webpage-shell-v1";
+const CACHE_NAME = "pwiki-webpage-shell-v2";
 const APP_SHELL = [
   "/",
   "/index.html",
   "/app.js",
+  "/api-client.js",
+  "/console.js",
   "/styles.css",
   "/manifest.webmanifest",
   "/assets/icon-192.png",

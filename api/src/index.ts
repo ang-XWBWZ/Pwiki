@@ -2,6 +2,8 @@ export const PWIKI_API_VERSION = "0.1.0";
 
 export type {
   ApiEnvelope,
+  ApiConsole,
+  ApiConsoleDecision,
   ApiError,
   ApiBackgroundVectors,
   ApiLlmService,

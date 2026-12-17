@@ -1,5 +1,6 @@
 import type {
   AddSourceRequest,
+  ApiConsole,
   ApiEntry,
   ApiEnvelope,
   ApiFilePage,
@@ -41,6 +42,11 @@ export class PwikiApiClient {
 
   status(): Promise<ApiEnvelope<ApiStatus>> {
     return this.request<ApiStatus>("/status");
+  }
+
+  consoleOverview(sourceId?: string): Promise<ApiEnvelope<ApiConsole>> {
+    const query = sourceId ? "?" + new URLSearchParams({ sourceId }) : "";
+    return this.request<ApiConsole>("/console" + query, { cache: "no-store" });
   }
 
   settings(): Promise<ApiEnvelope<ApiSettings>> {

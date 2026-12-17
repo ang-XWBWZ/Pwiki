@@ -21,6 +21,7 @@ export interface PwikiApiHttpOptions {
   prefix?: string;
   corsOrigin?: string | false;
   maxBodyBytes?: number;
+  localConsole?: boolean;
 }
 
 export type PwikiApiRequestHandler = (
@@ -36,17 +37,30 @@ export function createPwikiApiHandler(
   const maxBodyBytes = options.maxBodyBytes ?? 2_500_000;
   return async (request, response) => {
     const requestId = randomUUID();
-    applyHeaders(response, request, options.corsOrigin);
+    applyHeaders(response, request, false);
     try {
+      const url = new URL(request.url ?? "/", "http://pwiki.local");
+      const path = url.pathname.replace(/\/$/, "") || "/";
+      if (!path.startsWith(prefix)) throw new PwikiApiError("INVALID_REQUEST", "API route not found", 404);
+      const route = path.slice(prefix.length) || "/";
+      if (route === "/console") {
+        const peer = request.socket.remoteAddress;
+        const host = request.headers.host ?? "";
+        const forwarded = Object.keys(request.headers).some(key => key === "forwarded" || key.startsWith("x-forwarded-"));
+        const validHost = /^(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i.test(host);
+        if (!options.localConsole || !["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(peer ?? "") ||
+          !validHost || forwarded || request.headers["sec-fetch-site"] === "cross-site" ||
+          (request.headers.origin && request.headers.origin !== new URL("http://" + host).origin)) {
+          throw new PwikiApiError("INVALID_REQUEST", "Local console is not available at this address", 404);
+        }
+      } else {
+        applyHeaders(response, request, options.corsOrigin);
+      }
       if (request.method === "OPTIONS") {
         response.writeHead(204);
         response.end();
         return;
       }
-      const url = new URL(request.url ?? "/", "http://pwiki.local");
-      const path = url.pathname.replace(/\/$/, "") || "/";
-      if (!path.startsWith(prefix)) throw new PwikiApiError("INVALID_REQUEST", "API route not found", 404);
-      const route = path.slice(prefix.length) || "/";
       const result = await dispatch(request, url, route, service, maxBodyBytes);
       sendJson(response, { ok: true, value: result, requestId }, 200);
     } catch (error) {
@@ -74,6 +88,7 @@ async function dispatch(
 ): Promise<unknown> {
   const method = request.method ?? "GET";
   if (method === "GET" && route === "/status") return service.status();
+  if (method === "GET" && route === "/console") return service.consoleOverview(optionalQuery(url, "sourceId"));
   if (method === "GET" && route === "/settings") return service.settings();
   if (method === "GET" && route === "/sources") return service.listSources();
   if (method === "POST" && route === "/sources") {
@@ -96,6 +111,7 @@ async function dispatch(
       query: requiredQuery(url, "q"),
       mode: optionalQuery(url, "mode") as never,
       source: optionalQuery(url, "source"),
+      sourceId: optionalQuery(url, "sourceId"),
       pathPrefix: optionalQuery(url, "pathPrefix"),
       page: integerQuery(url, "page") ?? undefined,
       limit: integerQuery(url, "limit") ?? undefined,

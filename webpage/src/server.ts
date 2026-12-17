@@ -36,7 +36,7 @@ export function createPwikiWebpageServer(options: PwikiWebpageServerOptions = {}
     maxContentChars: options.maxContentChars,
     allowSourceManagement: options.allowSourceManagement ?? isLoopback(host),
   });
-  const apiHandler = createPwikiApiHandler(service, options);
+  const apiHandler = createPwikiApiHandler(service, { ...options, localConsole: isLoopback(host) });
   const assetRoot = resolve(options.assetRoot ?? dirname(fileURLToPath(import.meta.url)));
   const apiPrefix = normalizePrefix(options.prefix ?? "/api/v1");
   const server = createServer((request, response) => {

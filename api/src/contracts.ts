@@ -25,6 +25,29 @@ export interface ApiSource {
   fileCount: number;
 }
 
+export interface ApiConsoleDecision {
+  key: string;
+  state: "unchanged" | "review" | "unavailable";
+  citation: { path: string; startLine: number; endLine: number; contentHash: string };
+  decision?: string;
+  evidence?: { excerpt: string; truncated: boolean };
+}
+
+/** Capability states are not inferred from an empty inbox or network reachability. */
+export interface ApiConsole {
+  scope: "local";
+  sync: { state: "not_supported" };
+  remoteMcp: { state: "not_checked" };
+  workspace: { sourceCount: number; selectedSourceId?: string };
+  review: {
+    state: "choose_source" | "empty" | "ready" | "unavailable";
+    tasks: { taskId: string; title: string; status: string }[];
+    decisions: ApiConsoleDecision[];
+    suggestedFiles: string[];
+    hasMore: boolean;
+  };
+}
+
 export interface ApiFile {
   sourceId: string;
   relPath: string;
@@ -73,6 +96,8 @@ export interface ApiSearchRequest {
   query: string;
   mode?: SearchMode;
   source?: string;
+  /** Exact source ID for browser replay; do not match a display name. */
+  sourceId?: string;
   pathPrefix?: string;
   page?: number;
   limit?: number;
@@ -85,6 +110,8 @@ export interface ApiSearchResult {
   total: number;
   source?: string;
   pathPrefix?: string;
+  /** Original candidates withheld because their current Markdown could not be verified. */
+  refresh?: { sourceId: string; path: string }[];
   status: {
     semantic: boolean;
     embeddings: number;

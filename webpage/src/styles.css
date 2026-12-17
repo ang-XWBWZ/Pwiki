@@ -651,3 +651,66 @@ kbd { padding: 3px 5px; border: 1px solid var(--line-strong); border-bottom-widt
 @media (max-width: 680px) { .app-topbar { position: relative; display: flex; }.topbar-brand { flex: 0 0 112px; padding-inline: 8px; }.tab-strip { position: absolute; inset: 0 112px 0 112px; display: flex; padding-left: 0; }.note-tab { flex-basis: 100px; min-width: 86px; max-width: 128px; font-size: 10px; }.tab-main { gap: 5px; padding-inline: 8px; }.new-tab-button { width: 34px; }.topbar-actions { position: relative; z-index: 2; margin-left: auto; padding-inline: 5px; background: var(--surface); }.status-pill { display: none; }.window-manager-popover { top: 56px; left: 8px; width: min(390px, calc(100vw - 16px)); } }
 
 @media (max-width: 680px) { .workspace-grid { height: calc(100vh - 48px); }.file-sidebar { top: 48px; }.editor-pane { height: calc(100vh - 48px); }.settings-view { min-height: calc(100vh - 48px); }.window-manager-popover { top: 46px; }.topbar-brand { flex-basis: 150px; }.brand-copy span { display: block; }.tab-strip { inset-inline: 150px 112px; } }
+
+/* The dashboard is a sibling of the editor, not a new document window. */
+.console-switch { min-height: 32px; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: 7px; color: var(--text); background: var(--surface-soft); white-space: nowrap; }
+.console-switch:hover, .console-switch[aria-expanded="true"] { border-color: var(--accent); color: var(--text); background: var(--accent-faint); }
+.console-open .workspace-grid.workspace-grid { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+.console-open .workspace-grid > :is(.nav-rail,.file-sidebar,.outline-pane,.sidebar-resizer),
+.console-open .editor-pane > :not(.console-panel),
+.console-open .app-topbar :is(.tab-strip,#focus-search,.mobile-sidebar-button) { display: none; }
+.console-open .topbar-actions { grid-column: 3; }
+#brand-console-name, .console-open #brand-repository-name { display: none; }
+.console-open #brand-console-name { display: block; }
+.console-panel { flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.console-inner { width: min(100%, 1160px); margin-inline: auto; padding: clamp(22px, 4vw, 54px); padding-bottom: 56px; }
+.console-hero { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; margin-bottom: 24px; }
+.console-kicker { color: var(--accent); font-size: 12px; font-weight: 700; letter-spacing: .09em; }
+.console-hero h1 { margin: 5px 0 9px; font-size: clamp(25px, 4vw, 40px); line-height: 1.14; }
+.console-hero p, .console-hint, .console-service-grid p, .console-status { color: var(--text-soft); line-height: 1.55; }
+.console-hero button { flex: none; }
+.console-service-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 26px; }
+.console-service-grid > div { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-soft); }
+.console-service-grid span { color: var(--text-soft); font-size: 12px; }
+.console-service-grid strong { display: block; margin: 4px 0 5px; font-size: 17px; }
+.console-service-grid p { font-size: 12px; }
+.console-selection { display: flex; gap: 10px; align-items: end; }
+.console-choose { display: grid; gap: 5px; width: min(460px, 100%); min-width: 0; }
+.console-choose label { color: var(--text); font-weight: 700; }
+.console-choose select { min-height: 39px; min-width: 0; padding: 5px 10px; border: 1px solid var(--line-strong); border-radius: 7px; color: var(--text); background: var(--surface); }
+.console-selection button { flex: none; min-height: 39px; }
+.console-status { margin-block: 10px 16px; min-height: 1.55em; }
+.console-review { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: start; gap: 12px; }
+.console-continuation { display: grid; gap: 12px; min-width: 0; }
+.console-card { padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.console-card h2 { margin-bottom: 5px; font-size: 16px; }
+.console-list { padding: 0; margin: 10px 0 0; list-style: none; }
+.console-item { padding: 10px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.console-item:last-child { padding-bottom: 0; }
+.console-item-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 9px; }
+.console-item-heading h3 { overflow-wrap: anywhere; font-size: 13px; }
+.console-badge { flex: none; padding: 3px 7px; border: 1px solid var(--line-strong); border-radius: 6px; color: var(--text-soft); font-size: 11px; }
+.console-badge.review { border-color: var(--accent); color: var(--text); }
+.console-badge.unavailable { border-color: var(--danger); color: var(--text); }
+.console-badge.unchanged { border-color: var(--success); color: var(--text); }
+.console-reference { margin: 5px 0; color: var(--text-soft); overflow-wrap: anywhere; font-size: 12px; }
+.console-decision-text { margin-top: 7px; white-space: pre-wrap; }
+.console-citation { margin-top: 9px; color: var(--text-soft); }
+.console-citation summary { width: fit-content; padding-block: 3px; color: var(--accent); cursor: pointer; }
+.console-citation pre { margin: 5px 0; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.console-hash { font-size: 11px; overflow-wrap: anywhere; }
+.console-panel :focus-visible, .console-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (max-width: 680px) {
+  .console-open .editor-pane { height: calc(100dvh - 48px); }
+  .console-switch { min-height: 38px; padding-inline: 7px; }
+  .app-topbar:has(.console-switch) .tab-strip { inset-inline-end: 165px; }
+  .app-topbar:has(.console-switch) .topbar-brand { flex-basis: 110px; }
+  .app-topbar:has(.console-switch) .tab-strip { inset-inline-start: 110px; }
+  .console-inner { padding-inline: 16px; }
+  .console-hero { gap: 8px; }
+  .console-hero button { padding-inline: 9px; }
+  .console-review, .console-service-grid { grid-template-columns: minmax(0, 1fr); }
+  .console-service-grid { gap: 6px; margin-bottom: 18px; }
+  .console-service-grid > div { padding: 9px 11px; }
+  .console-service-grid strong { display: inline; margin-inline-start: 7px; font-size: 14px; }
+}

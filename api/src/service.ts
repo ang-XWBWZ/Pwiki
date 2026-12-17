@@ -2,13 +2,17 @@ import { existsSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import {
   KnowledgeAreaError,
+  markdownHash,
   normalizeMarkdownRelPath,
   setRerankerConfig,
+  verifySearchPage,
   WikiEngine,
 } from "@llangtop/pwiki-core";
 import type { FileEntry, KnowledgeAreaFile, KnowledgeAreaSummary, SearchHit, SourceRef, WikiStatus } from "@llangtop/pwiki-core";
 import type {
   AddSourceRequest,
+  ApiConsole,
+  ApiConsoleDecision,
   ApiEntry,
   ApiFile,
   ApiFilePage,
@@ -114,6 +118,64 @@ export class PwikiApiService {
     }));
   }
 
+  /** Intentionally no peers, remote probing, write actions, or absolute paths. */
+  async consoleOverview(sourceId?: string): Promise<ApiConsole> {
+    const sources = this.engine.sourceRefs;
+    const source = sourceId ? sources.find(item => item.id === sourceId) :
+      sources.length === 1 ? sources[0] : undefined;
+    const response: ApiConsole = {
+      scope: "local",
+      sync: { state: "not_supported" },
+      remoteMcp: { state: "not_checked" },
+      workspace: { sourceCount: sources.length, ...(source ? { selectedSourceId: source.id } : {}) },
+      review: { state: sources.length ? "choose_source" : "empty", tasks: [], decisions: [], suggestedFiles: [], hasMore: false },
+    };
+    if (sourceId && !source) {
+      response.review.state = "unavailable";
+      return response;
+    }
+    if (!source) return response;
+    try {
+      if (!statSync(source.path, { throwIfNoEntry: false })?.isDirectory()) {
+        response.review.state = "unavailable";
+        return response;
+      }
+      // Resume mode prefers task candidates; review mode independently returns project decisions.
+      const work = await this.engine.context({ source: source.id, taskOffset: 0, limit: 5 });
+      const info = await this.engine.context({ source: source.id, projectOnly: true, limit: 5, budget: 12000 });
+      if (!this.engine.sourceRefs.some(item => item.id === source.id && item.path === source.path)) {
+        response.review.state = "unavailable";
+        return response;
+      }
+      const decisions = info.decisions.map((item): ApiConsoleDecision => {
+        const { path, startLine, endLine, contentHash } = item.citation;
+        const result: ApiConsoleDecision = { key: item.key, state: item.state, citation: { path, startLine, endLine, contentHash } };
+        if (item.state !== "unchanged") return result;
+        // Re-read the exact registered source, because it may have changed since assembleContext.
+        const read = this.engine.readEntry(path, source.id);
+        if (!read) return { ...result, state: "unavailable" };
+        if (markdownHash(read.content) !== contentHash) return { ...result, state: "review" };
+        const lines = read.content.split(/\r?\n/);
+        if (startLine < 1 || endLine < startLine || endLine > lines.length) return { ...result, state: "review" };
+        const full = lines.slice(startLine - 1, endLine).join("\n");
+        const excerpt = full.slice(0, 1800).replace(/[\uD800-\uDBFF]$/, "");
+        return { ...result, decision: item.decision, evidence: { excerpt, truncated: excerpt !== full } };
+      });
+      response.review = {
+        state: "ready",
+        tasks: (work.tasks ?? []).map(({ taskId, title, status }) => ({ taskId, title, status })),
+        decisions,
+        suggestedFiles: info.suggestedFiles,
+        hasMore: work.nextTaskOffset !== undefined || info.truncated || info.files > info.suggestedFiles.length,
+      };
+      return response;
+    } catch {
+      // A missing/broken source must not read like an empty or up-to-date project.
+      response.review.state = "unavailable";
+      return response;
+    }
+  }
+
   listFiles(sourceSelector: string, pathPrefix = "", limit = this.maxResults, filter?: string): ApiFilePage {
     const source = this.requireSource(sourceSelector);
     const normalizedPrefix = normalizeRelativePath(pathPrefix, "pathPrefix");
@@ -177,7 +239,10 @@ export class PwikiApiService {
     if (mode !== "keyword" && mode !== "semantic" && mode !== "hybrid") {
       throw new PwikiApiError("INVALID_REQUEST", "mode must be keyword, semantic, or hybrid");
     }
-    const source = request?.source ? this.requireSource(request.source) : undefined;
+    if (request?.source && request.sourceId) throw new PwikiApiError("INVALID_REQUEST", "Use either sourceId or source.");
+    const source = request?.sourceId ? this.engine.sourceRefs.find(candidate => candidate.id === request.sourceId) :
+      request?.source ? this.requireSource(request.source) : undefined;
+    if (request?.sourceId && !source) throw new PwikiApiError("SOURCE_NOT_FOUND", "source was not found");
     const pathPrefix = request?.pathPrefix === undefined
       ? undefined
       : normalizeRelativePath(request.pathPrefix, "pathPrefix");
@@ -190,8 +255,8 @@ export class PwikiApiService {
       source: source?.id,
       pathPrefix,
     });
-    const results = hits
-      .slice((page - 1) * limit, page * limit)
+    const verifiedPage = verifySearchPage(hits.slice((page - 1) * limit, page * limit));
+    const results = verifiedPage.current
       .map((hit) => toApiSearchHit(hit, source?.id ?? this.sourceIdForHit(hit)));
     const status = this.engine.status();
     return {
@@ -201,6 +266,7 @@ export class PwikiApiService {
       total: hits.length,
       source: source?.id,
       pathPrefix,
+      ...(verifiedPage.refresh.length ? { refresh: verifiedPage.refresh } : {}),
       status: {
         semantic: status.semantic,
         embeddings: status.embeddings,
@@ -485,9 +551,9 @@ export class PwikiApiService {
 
   private requireSource(selector: string): SourceRef {
     const value = requiredText(selector, "source");
-    const source = this.engine.sourceRefs.find((candidate) =>
-      candidate.id === value || candidate.name === value,
-    );
+    const sources = this.engine.sourceRefs;
+    const names = sources.filter(candidate => candidate.name === value);
+    const source = sources.find(candidate => candidate.id === value) ?? (names.length === 1 ? names[0] : undefined);
     if (!source) throw new PwikiApiError("SOURCE_NOT_FOUND", "source was not found");
     return source;
   }

@@ -10,7 +10,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/assets/icon-192.png" type="image/png" />
     <link rel="apple-touch-icon" href="/assets/icon-192.png" />
-    <link rel="stylesheet" href="/styles.css?v=workspace-settings" />
+    <link rel="stylesheet" href="/styles.css?v=local-console" />
   </head>
   <body>
     <div class="app-shell">
@@ -20,6 +20,7 @@
           <div class="brand-mark">P</div>
           <div class="brand-copy">
             <strong id="brand-repository-name">知识库</strong>
+            <strong id="brand-console-name">本机控制台</strong>
             <span id="brand-product-name">pwiki</span>
           </div>
         </div>
@@ -34,6 +35,7 @@
         </div>
 
         <div class="topbar-actions">
+          <button class="console-switch" id="toggle-console" type="button" aria-controls="console-panel" aria-expanded="false">控制台</button>
           <button class="topbar-icon" id="focus-search" type="button" title="搜索（⌘K）">⌕</button>
           <div class="theme-control">
             <button class="theme-button" id="theme-button" type="button" title="切换配色">◒ <span>主题</span></button>
@@ -122,7 +124,7 @@
             <details class="search-history hidden" id="search-history" aria-label="搜索历史">
               <summary class="search-history-summary"><span>搜索历史</span><span class="search-history-count" id="search-history-count"></span></summary>
               <div class="search-history-body">
-                <div class="search-history-heading"><span>已保存结果</span><button class="small-text-button" id="clear-search-history" type="button">清空</button></div>
+                <div class="search-history-heading"><span>最近搜索 · 点击重新检索</span><button class="small-text-button" id="clear-search-history" type="button">清空</button></div>
                 <div class="search-history-list" id="search-history-list"></div>
               </div>
             </details>
@@ -134,6 +136,51 @@
         <div class="sidebar-resizer file-sidebar-resizer" id="file-sidebar-resizer" role="separator" aria-label="调整文件侧边栏宽度" aria-orientation="vertical"></div>
 
         <main class="editor-pane">
+          <section class="console-panel hidden" id="console-panel" aria-labelledby="console-title">
+            <div class="console-inner">
+              <header class="console-hero">
+                <div>
+                  <span class="console-kicker">Pwiki · 本机实例</span>
+                  <h1 id="console-title" tabindex="-1">知识库控制台</h1>
+                  <p>从当前项目接续之前的任务，核对支撑决策的原文。</p>
+                </div>
+                <button class="secondary-button" id="console-back" type="button">返回工作区</button>
+              </header>
+              <div class="console-service-grid" aria-label="实例能力">
+                <div><span>当前范围</span><strong>仅本机</strong><p>显示这个实例读取到的状态，不代表全局最新。</p></div>
+                <div><span>多端同步</span><strong>尚不可用</strong><p>此版本还不能比较其他设备的进度或冲突。</p></div>
+                <div><span>远程 HTTPS MCP</span><strong>未检查</strong><p>本页不会探测远程地址，也不会读取凭据。</p></div>
+              </div>
+              <div class="console-selection">
+                <div class="console-choose">
+                  <label for="console-source">查看项目</label>
+                  <select id="console-source" disabled><option value="">正在读取项目…</option></select>
+                </div>
+                <button class="secondary-button" id="console-refresh" type="button">重新读取</button>
+              </div>
+              <p id="console-status" class="console-status" role="status" aria-live="polite"></p>
+              <div class="console-review hidden" id="console-review">
+                <div class="console-evidence">
+                  <section class="console-card" aria-labelledby="console-review-title">
+                    <h2 id="console-review-title">决策与依据</h2>
+                    <p class="console-hint">原文变更或不可读时，旧结论不会显示为当前结论。</p>
+                    <ul class="console-list" id="console-decisions"></ul>
+                  </section>
+                </div>
+                <div class="console-continuation">
+                  <section class="console-card" aria-labelledby="console-task-title">
+                    <h2 id="console-task-title">接续任务</h2>
+                    <p class="console-hint">当前项目保留的任务摘要。</p>
+                    <ul class="console-list" id="console-tasks"></ul>
+                  </section>
+                  <section class="console-card" aria-labelledby="console-files-title">
+                    <h2 id="console-files-title">建议先看</h2>
+                    <ul class="console-list" id="console-files"></ul>
+                  </section>
+                </div>
+              </div>
+            </div>
+          </section>
           <div class="document-toolbar">
             <div class="document-location" id="breadcrumb"><span class="muted">选择左侧 Markdown 文件</span></div>
             <div class="document-actions">

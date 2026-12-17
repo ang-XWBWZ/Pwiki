@@ -8,6 +8,7 @@ import type {
   ApiStatus,
 } from "@llangtop/pwiki-api";
 import { PwikiApiClient } from "./api-client.js";
+import { LocalConsole } from "./console.js";
 
 type ThemeId =
   | "midnight"
@@ -65,7 +66,6 @@ interface SearchHistoryItem {
   sourceId?: string;
   total: number;
   createdAt: string;
-  result: ApiSearchResult;
 }
 
 interface RecentlyClosedFile {
@@ -297,6 +297,12 @@ let toastTimer: number | undefined;
 let workspaceWindowSerial = 0;
 let deferredInstallPrompt: InstallPromptEvent | undefined;
 let activeSidebarResize: { kind: SidebarResizeKind; startX: number; startWidth: number } | undefined;
+const localConsole = new LocalConsole(client, () => {
+  closeSourcePopover();
+  closeWindowManager();
+  closeSettings();
+  elements.fileSidebar.classList.remove("mobile-open");
+});
 
 async function boot(): Promise<void> {
   loadLayoutPreferences();
@@ -429,6 +435,10 @@ function bindEvents(): void {
     }
   });
   document.addEventListener("keydown", (event) => {
+    if (localConsole.active) {
+      if (event.key === "Escape") localConsole.close();
+      return;
+    }
     const key = event.key.toLowerCase();
     if ((event.metaKey || event.ctrlKey) && key === "k") {
       event.preventDefault();
@@ -693,15 +703,17 @@ async function loadFolderPath(path: string): Promise<void> {
   }
 }
 
-async function runSearch(): Promise<void> {
+async function runSearch(history?: Pick<SearchHistoryItem, "query" | "mode" | "sourceId">): Promise<void> {
   const query = elements.searchInput.value.trim();
   if (!query) {
     notify("请输入搜索关键词。", true);
     return;
   }
   if (state.searchLoading) return;
+  const source = history ? history.sourceId : state.selectedSource?.id;
   const requestId = ++state.searchRequest;
   state.searchLoading = true;
+  state.searchResult = undefined;
   elements.searchSubmitButton.disabled = true;
   elements.searchSubmitButton.textContent = "搜索中…";
   elements.searchMeta.textContent = "正在检索并整理结果…";
@@ -709,12 +721,12 @@ async function runSearch(): Promise<void> {
   const response = await client.search({
     query,
     mode: elements.searchMode.value as "keyword" | "semantic" | "hybrid",
-    source: state.selectedSource?.id,
+    sourceId: source,
     limit: 30,
   });
   if (requestId !== state.searchRequest) return;
-  if (!response.ok) {
-    notify(response.error.message, true);
+  if (!response.ok || (source !== undefined && response.value.source !== source)) {
+    notify(response.ok ? "返回结果不属于指定项目。" : response.error.message, true);
     elements.searchResultList.innerHTML = `<div class="search-empty">搜索失败，请稍后重试。</div>`;
     state.searchLoading = false;
     elements.searchSubmitButton.disabled = false;
@@ -758,7 +770,10 @@ function clearSearchSession(): void {
 function renderSearchPanel(): void {
   renderSearchHistory();
   if (state.searchResult) {
-    renderSearchResults(state.searchResult, false);
+    const last = state.searchResult;
+    elements.searchInput.value = last.query;
+    elements.searchMode.value = last.mode;
+    void runSearch({ query: last.query, mode: last.mode, sourceId: last.source });
   } else if (!state.searchLoading) {
     resetSearchDisplay();
   }
@@ -780,9 +795,14 @@ function renderSearchResults(result: ApiSearchResult, focus = false): void {
   elements.searchMode.value = result.mode;
   elements.searchHeading.textContent = "搜索";
   elements.searchMeta.textContent = `“${result.query}” · ${result.total} 个结果 · ${result.mode}`;
+  if (result.source) elements.searchMeta.textContent += " · " +
+    (state.sources.find(item => item.id === result.source)?.name ?? result.source);
+  if (result.refresh?.length) elements.searchMeta.textContent += ` · ${result.refresh.length} 条原文有变化，已隐藏，需刷新索引`;
   renderSearchHistory();
   if (result.results.length === 0) {
-    elements.searchResultList.innerHTML = `<div class="search-empty">没有找到匹配的 Markdown 文件。</div>`;
+    elements.searchResultList.innerHTML = result.refresh?.length
+      ? '<div class="search-empty">没有可显示的当前片段。刷新项目索引后再试。</div>'
+      : '<div class="search-empty">没有找到匹配的 Markdown 文件。</div>';
     if (focus) window.setTimeout(() => elements.searchInput.focus(), 0);
     return;
   }
@@ -833,10 +853,12 @@ function loadSearchHistory(): void {
     const value = JSON.parse(localStorage.getItem(SEARCH_HISTORY_KEY) ?? "[]") as unknown;
     state.searchHistory = Array.isArray(value)
       ? value.filter(isSearchHistoryItem).slice(0, SEARCH_HISTORY_LIMIT)
+        .map(({ id, query, mode, sourceId, total, createdAt }) => ({ id, query, mode, sourceId, total, createdAt }))
       : [];
   } catch {
     state.searchHistory = [];
   }
+  persistSearchHistory(); // Purge legacy result bodies on first load.
 }
 
 function isSearchHistoryItem(value: unknown): value is SearchHistoryItem {
@@ -845,18 +867,18 @@ function isSearchHistoryItem(value: unknown): value is SearchHistoryItem {
   return typeof item.id === "string"
     && typeof item.query === "string"
     && (item.mode === "keyword" || item.mode === "semantic" || item.mode === "hybrid")
-    && typeof item.total === "number"
-    && typeof item.createdAt === "string"
-    && isSearchResult(item.result);
+    && (item.sourceId === undefined || typeof item.sourceId === "string")
+    && typeof item.total === "number" && Number.isSafeInteger(item.total) && item.total >= 0
+    && typeof item.createdAt === "string";
 }
 
-function isSearchResult(value: unknown): value is ApiSearchResult {
-  if (!value || typeof value !== "object") return false;
-  const result = value as Partial<ApiSearchResult>;
-  return typeof result.query === "string"
-    && (result.mode === "keyword" || result.mode === "semantic" || result.mode === "hybrid")
-    && typeof result.total === "number"
-    && Array.isArray(result.results);
+function persistSearchHistory(): void {
+  try {
+    if (state.searchHistory.length) localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(state.searchHistory));
+    else localStorage.removeItem(SEARCH_HISTORY_KEY);
+  } catch {
+    // Browsers may disable storage; live search does not depend on it.
+  }
 }
 
 function saveSearchHistory(result: ApiSearchResult): void {
@@ -864,24 +886,23 @@ function saveSearchHistory(result: ApiSearchResult): void {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     query: result.query,
     mode: result.mode,
-    sourceId: state.selectedSource?.id,
+    sourceId: result.source,
     total: result.total,
     createdAt: new Date().toISOString(),
-    result,
   };
   state.searchHistory = [
     item,
     ...state.searchHistory.filter((candidate) => !(candidate.query === item.query && candidate.mode === item.mode && candidate.sourceId === item.sourceId)),
   ].slice(0, SEARCH_HISTORY_LIMIT);
   state.activeSearchHistoryId = item.id;
-  localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(state.searchHistory));
+  persistSearchHistory();
   renderSearchHistory();
 }
 
 function clearSearchHistory(): void {
   state.searchHistory = [];
   state.activeSearchHistoryId = undefined;
-  localStorage.removeItem(SEARCH_HISTORY_KEY);
+  persistSearchHistory();
   renderSearchHistory();
   notify("已清空搜索历史");
 }
@@ -903,12 +924,12 @@ function renderSearchHistory(): void {
   elements.searchHistoryList.querySelectorAll<HTMLButtonElement>("[data-search-history-id]").forEach((button) => {
     button.addEventListener("click", () => {
       const item = state.searchHistory.find((candidate) => candidate.id === button.dataset.searchHistoryId);
-      if (!item) return;
+      if (!item || state.searchLoading) return;
       state.activeSearchHistoryId = item.id;
       elements.searchInput.value = item.query;
       elements.searchMode.value = item.mode;
       setSidebarMode("search");
-      renderSearchResults(item.result);
+      void runSearch(item);
     });
   });
 }
@@ -1723,6 +1744,7 @@ function renderWorkspace(): void {
 }
 
 function renderSourcePicker(): void {
+  localConsole.setSources(state.sources);
   if (state.sources.length === 0) {
     elements.sourceSelect.innerHTML = `<option value="">未加载知识库</option>`;
     elements.sourceSelect.disabled = true;
