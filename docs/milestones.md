@@ -11,6 +11,8 @@
 
 **Web 控制台工作线**：见 [W1–W5 功能、页面与验收路线图](web-console-roadmap.md)。
 
+**下一阶段设计评审**：见 [项目工作台、归档与证据发布方案](next-phase-roadmap.md)。该方案不是已实现功能。
+
 ## 独立复审后的试用门槛
 
 见 [整改与验收记录](review-followup.md)。
