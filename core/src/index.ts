@@ -96,3 +96,5 @@ export {
   FILE_LLM_SYSTEM_PROMPT, buildFileLLMPrompt, parseFileLLMResult,
   buildFileLLMEmbeddingText,
 } from "./lib/semantic-compiler.js";
+
+export { milestoneOperation, MilestoneError } from "./lib/milestones.js";
