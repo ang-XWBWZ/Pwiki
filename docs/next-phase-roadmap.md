@@ -47,3 +47,5 @@ L1 的事务/快照先做小切口，不先搬整个库。最低依赖顺序：*
 4. **Git 与交付：** 独立分支，可审查小提交，测试组先锁定用例和期望，Docker 用合成资料与隔离实例；记录具体版本、重跑命令和限制。合并前跑相应兼容、MCP、Web 和 Docker 套件。计划稿不改产品、不动主线、不推送、不发 npm；发布归独立授权步骤。
 
 参照：[M1–M6](milestones.md)、[Web 路线](web-console-roadmap.md)、[交叉验收](crossreview-20261217.md)、[专业冲突实验](professional-conflict-bench.md)、[Luna 短 Skill](luna-portability.md)、[经验视角](perspectives-evaluation.md)。
+
+[推理档位合成对照](astra-effort-benchmark.md)记录了审查结果和四条拟纳入回归的竞态/身份断言；尚不是软件验收。
