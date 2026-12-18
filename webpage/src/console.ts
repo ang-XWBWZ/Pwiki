@@ -1,5 +1,6 @@
 import type { ApiConsoleDecision, ApiSource } from "@llangtop/pwiki-api";
 import type { PwikiApiClient } from "./api-client.js";
+import { MilestonePanel } from "./milestones.js";
 
 function byId<T extends HTMLElement>(id: string): T {
   return document.getElementById(id) as T;
@@ -62,18 +63,21 @@ export class LocalConsole {
   private latestSourceKey: string | undefined;
   private selected: string | undefined;
   active = false;
+  private readonly milestones: MilestonePanel;
 
   constructor(private readonly client: PwikiApiClient, beforeOpen: () => void) {
+    this.milestones = new MilestonePanel(byId("milestones"), client);
     this.toggle.addEventListener("click", () => {
       if (this.active) this.close();
       else { beforeOpen(); this.open(); }
     });
     byId("console-back").addEventListener("click", () => this.close());
     this.source.addEventListener("change", () => {
+      if (!this.milestones.canLeave()) { this.source.value = this.selected ?? ""; return; }
       this.selected = this.source.value || undefined;
       void this.load();
     });
-    this.refresh.addEventListener("click", () => void this.load(true));
+    this.refresh.addEventListener("click", () => { if (this.milestones.canLeave()) void this.load(true); });
   }
 
   setSources(sources: ApiSource[], reload = true): void {
@@ -86,10 +90,12 @@ export class LocalConsole {
     for (const source of sources) this.source.add(new Option(source.name, source.id));
     this.source.disabled = !sources.length;
     this.source.value = sources.some(source => source.id === this.selected) ? this.selected! : "";
-    if (this.active && reload) void this.load();
+    if (this.active && reload && (!this.selected || !sources.some(source => source.id === this.selected) || !this.milestones.editing)) void this.load();
   }
 
   close(): void {
+    if (!this.milestones.canLeave()) return;
+    this.milestones.hide();
     this.request++;
     this.active = false;
     this.panel.classList.add("hidden");
@@ -119,6 +125,7 @@ export class LocalConsole {
     const request = ++this.request;
     this.refresh.disabled = true;
     this.clearEvidence();
+    this.milestones.hide();
     this.status.textContent = "正在读取本机状态…";
     if (refreshSources) {
       const sources = await this.client.sources();
@@ -169,5 +176,6 @@ export class LocalConsole {
     }), "该项目暂无任务摘要。");
     fillList(this.files, review.suggestedFiles.map(path => element("li", path, "console-item console-reference")), "暂无推荐文件。");
     this.review.classList.remove("hidden");
+    if (selected) this.milestones.open(selected);
   }
 }

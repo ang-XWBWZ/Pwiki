@@ -714,3 +714,52 @@ kbd { padding: 3px 5px; border: 1px solid var(--line-strong); border-bottom-widt
   .console-service-grid > div { padding: 9px 11px; }
   .console-service-grid strong { display: inline; margin-inline-start: 7px; font-size: 14px; }
 }
+
+/* Local milestone workspace: separate current/historical surfaces without disturbing the editor. */
+.ms-panel[hidden], .ms-panel [hidden] { display: none !important; }
+.ms-panel { margin: 14px 0; padding: clamp(14px, 2.3vw, 24px); }
+.ms-top, .ms-nav, .ms-actions, .ms-search-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ms-top { justify-content: space-between; margin-bottom: 12px; }
+.ms-top h2 { font-size: 22px; margin: 2px 0; }
+.ms-nav { border-bottom: 1px solid var(--line); margin-bottom: 9px; gap: 16px; }
+.ms-tab { padding: 6px 2px 9px; border: none; background: transparent; color: var(--text-soft); border-bottom: 2px solid transparent; font-weight: 600; cursor: pointer; }
+.ms-tab[aria-pressed="true"] { color: var(--accent-strong); border-bottom-color: var(--accent); }
+.ms-columns { display: grid; grid-template-columns: minmax(220px,0.85fr) minmax(0,1.15fr); border-top: 1px solid var(--line); }
+.ms-list-column { min-width: 0; padding: 14px 16px 0 0; }
+.ms-detail { min-width: 0; border-left: 1px solid var(--line); padding: 15px 0 4px 19px; overflow-wrap:anywhere; }
+.ms-detail h3 { font-size: 20px; margin: 4px 0; }
+.ms-detail h4 { font-size: 13px; margin: 12px 0 5px; }
+.ms-blank { padding: 14px; background: var(--surface-soft); color: var(--text-soft); border-radius: 8px; }
+.ms-filters { display: flex; flex-wrap:wrap; align-items:flex-end; gap: 7px; }
+.ms-field { display:grid; gap:3px; font-size:12px; color:var(--text-soft); min-width:0; }
+.ms-filters .ms-field { flex:1 1 100px; }
+.ms-panel :is(input:not([type=checkbox]),textarea,select) { min-height:34px; width:100%; min-width:0; box-sizing:border-box; border:1px solid var(--line-strong); background:var(--bg); color:var(--text); border-radius:6px; padding:6px 8px; font:inherit; }
+.ms-panel textarea { resize:vertical; line-height:1.55; }
+.ms-panel input[type=checkbox] { width:16px; height:16px; accent-color:var(--accent); }
+.ms-row { display:grid; grid-template-columns:22px minmax(0, 1fr); align-items:center; padding:8px 0; border-bottom:1px solid var(--line); }
+.ms-row small { color:var(--text-soft); grid-column:2; font-size:11px; }
+.ms-open { color:var(--accent-strong); background:none; border:0; padding:3px 0; text-align:left; width:fit-content; font:inherit; font-weight:600; overflow-wrap:anywhere; cursor:pointer; }
+.ms-open:hover { text-decoration:underline; }
+.ms-list { margin:8px 0 12px; }
+.ms-search-line { flex-wrap:nowrap; margin:6px 0; }
+.ms-search-line button { flex:none; }
+.ms-hit { margin-top:8px; padding-block:5px; border-top:1px solid var(--line); overflow-wrap:anywhere; }
+.ms-hit p,.ms-notes { white-space:pre-wrap; overflow-wrap:anywhere; color:var(--text); font:inherit; line-height:1.55; margin:4px 0; }
+.ms-editor,.ms-item-form,.ms-close-box,.ms-cite-form[open] { display:grid; gap:9px; }
+.ms-editor { margin-top:10px; }
+.ms-item-form { min-width:0; padding:10px; border:1px solid var(--line); border-radius:7px; margin:5px 0; background:var(--surface-soft); }
+.ms-item-form legend { color:var(--text-soft); font-size:12px; padding-inline:4px; }
+.ms-editor button,.ms-close-box button { justify-self:start; }
+.ms-close-box, .ms-actions { margin-top:10px; }
+.ms-close-box,.ms-cite-form { font-size:13px; }
+.ms-close-box summary,.ms-cite-form summary { width:fit-content; cursor:pointer; color:var(--accent-strong); }
+#ms-status { margin:7px 0; }
+.ms-error { color:var(--danger); }
+@media (max-width: 700px) {
+  .ms-columns { display:block; }
+  .ms-list-column { padding:12px 0; }
+  .ms-detail { border-left:0; border-top:1px solid var(--line); padding:12px 0 0; }
+  .ms-panel button { min-height:38px; }
+}
+
+.ms-reset-scope { margin-inline-start: 6px; padding: 2px 0; color: var(--accent-strong); background: transparent; border: none; text-decoration: underline; cursor: pointer; }

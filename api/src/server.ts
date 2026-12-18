@@ -29,7 +29,7 @@ export interface PwikiApiApplication {
 
 export function createPwikiApiServer(options: PwikiApiServerOptions = {}): PwikiApiApplication {
   const service = options.service ?? new PwikiApiService(options);
-  const handler = createPwikiApiHandler(service, options);
+  const handler = createPwikiApiHandler(service, { ...options, localMilestones: false });
   const server = createServer((request, response) => {
     void handler(request, response);
   });

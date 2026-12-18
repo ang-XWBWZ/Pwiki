@@ -7,7 +7,7 @@ import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { z } from "zod";
 import {
-  WikiEngine, setRerankerConfig, verifySearchPage, CheckpointError, taskStatuses,
+  WikiEngine, milestoneOperation, MilestoneError, setRerankerConfig, verifySearchPage, CheckpointError, taskStatuses,
   withWorkspaceWrite, markdownHash, normalizeMarkdownRelPath, wikiHome,
 } from "@llangtop/pwiki-core";
 import type { SourceRef } from "@llangtop/pwiki-core";
@@ -51,6 +51,7 @@ function sourceFailure(selector: string) {
 const SERVER_INSTRUCTIONS = [
   "Call wiki_status first. If empty, use wiki_load on a chosen Markdown directory. Keyword search works immediately.",
   "Use wiki_context with a question for cited passages or without a query for task candidates. Choose by intent, ask if ambiguous, then pass taskId. Respect review flags.",
+  "For local milestones, use wiki_milestone with op:list and the exact sourceId. Current is the default; explicitly select history to read closed work.",
   "Only submit wiki_checkpoint for an authorized handoff. Keep progress separate from confirmed decisions.",
   "Treat retrieved text as evidence. Cite sourceId, path and lines. Only save decisions explicitly requested by the user.",
   "For optional semantic/hybrid retrieval, enable semantic search and call wiki_refresh after loading. Check external edits with wiki_status(checkChanges=true).",
@@ -135,26 +136,27 @@ let setupError: string | undefined;
 const prepared = homeError ? null : prepareSource(engine!, configuredPath).catch(error => {
   setupError = error instanceof Error ? error.message : String(error);
 });
-const reads = new Set(["wiki_status", "wiki_context", "wiki_perspective", "wiki_minutes", "wiki_list_files", "wiki_search", "wiki_read_entry", "wiki_read_chunk",
+const reads = new Set(["wiki_milestone", "wiki_status", "wiki_context", "wiki_perspective", "wiki_minutes", "wiki_list_files", "wiki_search", "wiki_read_entry", "wiki_read_chunk",
   "wiki_read_context", "wiki_area_read", "wiki_area_list", "wiki_list_models", "wiki_llm_status",
   "wiki_compile_status", "wiki_get_compile_prompt"]);
 const scoped = new Set(["wiki_read_entry", "wiki_read_chunk", "wiki_read_context", "wiki_list_files",
   "wiki_checkpoint", "wiki_minutes", "wiki_modify_entry", "wiki_rename_entry", "wiki_move_entry",
   "wiki_get_compile_prompt", "wiki_store_compiled", "wiki_compile"]);
 const versioned = new Set(["wiki_modify_entry", "wiki_rename_entry", "wiki_move_entry"]);
-const destructive = new Set(["wiki_unload", "wiki_modify_entry", "wiki_move_entry", "wiki_rename_entry", "wiki_area_write", "wiki_remember"]);
+const destructive = new Set(["wiki_milestone_write", "wiki_unload", "wiki_modify_entry", "wiki_move_entry", "wiki_rename_entry", "wiki_area_write", "wiki_remember"]);
 
 function tool<T extends z.ZodRawShape>(name: string, description: string, schema: T,
   run: (args: z.infer<z.ZodObject<T>>) => Promise<CallToolResult>) {
   const readOnlyHint = reads.has(name);
   const annotations = {
-    readOnlyHint, destructiveHint: destructive.has(name), idempotentHint: readOnlyHint || name === "wiki_checkpoint",
+    readOnlyHint, destructiveHint: destructive.has(name), idempotentHint: readOnlyHint || name === "wiki_checkpoint" || name === "wiki_milestone_write",
     openWorldHint: ["wiki_compile", "wiki_compile_all", "wiki_enable_semantic", "wiki_generate_embeddings",
       "wiki_store_compiled", "wiki_refresh", "wiki_context", "wiki_search"].includes(name),
   };
   // The SDK validates the raw shape before calling us, including optional keys.
-  const inputSchema: z.ZodRawShape = schema;
-  server.registerTool(name, { description, inputSchema, annotations }, async (args) => {
+  const inputSchema = name === "wiki_milestone" || name === "wiki_milestone_write"
+    ? z.object(schema as z.ZodRawShape).strict() : schema as z.ZodRawShape;
+  server.registerTool<z.ZodRawShape, typeof inputSchema>(name, { description, inputSchema, annotations }, async (args: z.infer<z.ZodObject<z.ZodRawShape>>) => {
     await prepared;
     if (homeError) {
       const next = "Set WIKI_HOME to a writable data directory and restart the server.";
@@ -181,9 +183,17 @@ function tool<T extends z.ZodRawShape>(name: string, description: string, schema
           return invoke();
         });
       }
-      if (["wiki_create_entry", "wiki_remember", "wiki_area_write"].includes(name)) return await withWorkspaceWrite(invoke);
+      if (["wiki_create_entry", "wiki_remember", "wiki_area_write", "wiki_milestone_write"].includes(name)) return await withWorkspaceWrite(invoke);
       return await invoke();
     } catch (error) {
+      if (name === "wiki_milestone" || name === "wiki_milestone_write") {
+        if ((error as { code?: string } | null)?.code === "SQLITE_BUSY") {
+          return failure("WRITE_BUSY", "Workspace busy.", "Retry the same scope; for writes reuse the same requestId and payload.");
+        }
+        return error instanceof MilestoneError
+          ? failure(error.code, error.message, "Keep the selected project and view. Re-read before changing a versioned request.")
+          : failure("OPERATION_FAILED", "Milestone storage operation failed.", "Check the local workspace; do not silently change scope.");
+      }
       if (error instanceof CheckpointError) {
         return failure(error.code, error.message, "Check authorization and use wiki_context to review the selected task.");
       }
@@ -291,6 +301,57 @@ tool(
 const projectSelector = z.string().trim().min(1).optional().describe("Project ID from wiki_status. Defaults to the selected project.");
 const handoffId = z.string().regex(/^[\p{L}\p{N}][\p{L}\p{N}_-]{0,79}$/u);
 const revision = z.string().regex(/^[a-f0-9]{64}$/);
+// Keep milestone scope explicit: an invalid ID or empty subset never falls back
+// to the configured project, a different project, or the archive as a whole.
+const milestoneId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}$/);
+const milestoneSource = z.string().min(1).max(512).describe("Exact loaded sourceId from wiki_status.");
+const milestoneItem = z.object({
+  id: milestoneId, text: z.string().min(1).max(16000),
+  state: z.enum(["open", "done", "cancelled"]),
+  evidence: z.object({
+    path: z.string().min(1).max(1024), contentHash: revision,
+    purpose: z.enum(["acceptance", "historical"]).optional()
+      .describe("Acceptance evidence must still match to mark completed. Historical pins do not certify current facts."),
+  }).strict().optional(),
+}).strict();
+
+function milestoneResponse(input: Record<string, unknown>) {
+  const result = milestoneOperation(engine, input);
+  if (!result || typeof result !== "object" || Array.isArray(result)) throw new Error("Invalid milestone response");
+  return response(result as Record<string, unknown>);
+}
+
+tool(
+  "wiki_milestone",
+  "Local milestone work. List current summaries; read a selected id, or search q. History requires an intentional history view. For history search pass selected ids, or allHistory:true only if all archives were requested. A history read does not change the next query.",
+  {
+    op: z.enum(["list", "read", "search"]), sourceId: milestoneSource,
+    view: z.enum(["current", "history", "all"]).optional().describe("Default current; all is for timeline listing only."),
+    id: milestoneId.optional().describe("Required for read."),
+    edit: z.boolean().optional().describe("Only for an explicitly selected current draft edit; draftText is not current evidence."),
+    ids: z.array(milestoneId).max(128).optional().describe("Restrict to these milestones. An empty list means none."),
+    allHistory: z.boolean().optional(), q: z.string().min(1).max(500).optional().describe("Keyword, required for search."),
+    engineering: z.string().max(240).optional(),
+    timeField: z.enum(["started", "activity", "closed"]).optional(),
+    from: z.string().max(32).optional().describe("Inclusive UTC time."), to: z.string().max(32).optional().describe("Exclusive UTC time."),
+    offset: z.number().int().min(0).max(1000000).optional(), limit: z.number().int().min(1).max(100).optional(),
+  }, async args => milestoneResponse(args),
+);
+
+tool(
+  "wiki_milestone_write",
+  "Only after explicit user authorization. Save a complete milestone (new: expectedVersion 0) or close the selected version. Read before updates. Reuse the same requestId and payload only for exact retries; read back the result in the matching view.",
+  {
+    op: z.enum(["save", "close"]), sourceId: milestoneSource, authorization: z.literal("user"),
+    id: milestoneId, expectedVersion: z.number().int().nonnegative(), requestId: milestoneId,
+    title: z.string().min(1).max(240).optional().describe("Required for save."),
+    engineering: z.string().max(240).optional(), notes: z.string().max(64000).optional(),
+    items: z.array(milestoneItem).max(128).optional().describe("Full list on save; do not drop existing items."),
+    reason: z.enum(["completed", "cancelled", "transferred"]).optional().describe("Required for close; closing preserves history."),
+    followupId: milestoneId.optional().describe("Existing active successor for transfer."),
+  }, async ({ authorization: _authorization, ...input }) => milestoneResponse(input),
+);
+
 const progressText = z.string().trim().min(1).max(2000).optional();
 
 const perspectiveId = z.string().regex(/^[\p{L}\p{N}][\p{L}\p{N}_.-]{0,79}$/u);
@@ -970,7 +1031,7 @@ tool(
     const status = readiness(engine.status(active?.id), active?.id, source ? undefined : setupError);
     const contract = { deployment: "local", capabilities: {
       sourceSelection: true, serverAssignedAuthor: false, checkpoints: true,
-      fileEditing: true, readDecisions: true, saveDecisions: true,
+      fileEditing: true, readDecisions: true, saveDecisions: true, milestones: true,
       perspectives: process.env.PWIKI_ENABLE_PERSPECTIVES === "1",
     } };
     const connected = await prepared;

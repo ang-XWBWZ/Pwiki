@@ -22,6 +22,8 @@ export interface PwikiApiHttpOptions {
   corsOrigin?: string | false;
   maxBodyBytes?: number;
   localConsole?: boolean;
+  /** Set by the local Web workbench, never by the standalone API. */
+  localMilestones?: boolean;
 }
 
 export type PwikiApiRequestHandler = (
@@ -43,12 +45,13 @@ export function createPwikiApiHandler(
       const path = url.pathname.replace(/\/$/, "") || "/";
       if (!path.startsWith(prefix)) throw new PwikiApiError("INVALID_REQUEST", "API route not found", 404);
       const route = path.slice(prefix.length) || "/";
-      if (route === "/console") {
+      if (route === "/console" || route === "/milestones") {
         const peer = request.socket.remoteAddress;
         const host = request.headers.host ?? "";
         const forwarded = Object.keys(request.headers).some(key => key === "forwarded" || key.startsWith("x-forwarded-"));
         const validHost = /^(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i.test(host);
-        if (!options.localConsole || !["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(peer ?? "") ||
+        const enabled = route === "/milestones" ? options.localMilestones === true : options.localConsole === true;
+        if (!enabled || !["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(peer ?? "") ||
           !validHost || forwarded || request.headers["sec-fetch-site"] === "cross-site" ||
           (request.headers.origin && request.headers.origin !== new URL("http://" + host).origin)) {
           throw new PwikiApiError("INVALID_REQUEST", "Local console is not available at this address", 404);
@@ -89,6 +92,14 @@ async function dispatch(
   const method = request.method ?? "GET";
   if (method === "GET" && route === "/status") return service.status();
   if (method === "GET" && route === "/console") return service.consoleOverview(optionalQuery(url, "sourceId"));
+  if (route === "/milestones") {
+    if (method !== "POST") throw new PwikiApiError("INVALID_REQUEST", "Use POST for milestone operations", 405);
+    // Mutations must never be accepted as a browser simple (text/plain or form) request.
+    if (request.headers["content-type"]?.split(";", 1)[0].trim().toLowerCase() !== "application/json") {
+      throw new PwikiApiError("INVALID_REQUEST", "Use Content-Type: application/json", 415);
+    }
+    return service.milestone(await bodyAs<Record<string, unknown>>(request, maxBodyBytes));
+  }
   if (method === "GET" && route === "/settings") return service.settings();
   if (method === "GET" && route === "/sources") return service.listSources();
   if (method === "POST" && route === "/sources") {

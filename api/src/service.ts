@@ -2,6 +2,8 @@ import { existsSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import {
   KnowledgeAreaError,
+  MilestoneError,
+  milestoneOperation,
   markdownHash,
   normalizeMarkdownRelPath,
   setRerankerConfig,
@@ -43,6 +45,7 @@ import type {
 } from "./contracts.js";
 
 export type ApiServiceErrorCode =
+  | MilestoneError["code"]
   | "INVALID_REQUEST"
   | "INVALID_PATH"
   | "SOURCE_NOT_FOUND"
@@ -55,6 +58,7 @@ export type ApiServiceErrorCode =
   | "ENTRY_NOT_FOUND"
   | "ENTRY_EXISTS"
   | "ENTRY_CHANGED"
+  | "WRITE_BUSY"
   | "INTERNAL";
 
 export class PwikiApiError extends Error {
@@ -118,6 +122,23 @@ export class PwikiApiService {
       name: source.name,
       fileCount: this.engine.listFiles(source.id).length,
     }));
+  }
+
+  /** Shares the milestone transaction and view rules with the local stdio MCP. */
+  async milestone(input: Record<string, unknown>): Promise<unknown> {
+    try {
+      const run = () => milestoneOperation(this.engine, input);
+      return input.op === "save" || input.op === "close" ? await withWorkspaceWrite(run) : run();
+    } catch (error) {
+      if (error instanceof MilestoneError) {
+        throw new PwikiApiError(error.code, error.message, error.status);
+      }
+      if ((error as { code?: string } | null)?.code === "SQLITE_BUSY") {
+        throw new PwikiApiError("WRITE_BUSY", "Workspace busy; retry the same request", 503, true);
+      }
+      // Native storage errors can contain filesystem paths; never forward them.
+      throw new PwikiApiError("INTERNAL", "Milestone storage operation failed", 500);
+    }
   }
 
   /** Intentionally no peers, remote probing, write actions, or absolute paths. */
