@@ -10,18 +10,18 @@ Pwiki 是本机优先的 Markdown 知识库。用关键词找到原文、文件�
 
 ## 快速开始
 
-需要 Node.js 22 或以上版本。**当前 npm 稳定版是 1.5.0；本机里程碑、新版 Web 控制台以及 `start`、`connect --query` 先从 GitHub 源码体验。**
+需要 Node.js 22 或以上版本。**npm 正式版 1.6.0 已提供本机里程碑、归档时间线、Web 控制台及 `start`、`connect --query`。无需克隆仓库。**
 
 | 我想做什么 | 入口 |
 | --- | --- |
 | 马上查自己的 Markdown，并保存基础交接记录 | 安装 npm 稳定版 |
-| 体验里程碑、归档时间线和范围检索 | 从源码启动本机 Web |
+| 浏览里程碑、归档时间线和范围检索 | 安装正式 Web 包，打开本机控制台 |
 | 让 Agent 查证或恢复进度 | 配置本机 stdio MCP；需要远程调用时看 Docker 方案 |
 
 ### npm 稳定版：先找到一条原文
 
 ```sh
-npm install -g @llangtop/pwiki-cli@1.5.0 @llangtop/pwiki-mcp@1.5.0
+npm install -g @llangtop/pwiki-cli@1.6.0 @llangtop/pwiki-mcp@1.6.0
 cd /path/to/your/markdown-project
 pwiki load .
 pwiki search "项目中确实存在的词" -k --source .
@@ -29,20 +29,17 @@ pwiki search "项目中确实存在的词" -k --source .
 
 `load` 后关键词立即可用，不需要 API Key 或下载模型。想接续已记录的任务，可运行 `pwiki resume --source .`；需要原文和出处，用 `pwiki context "项目如何构建" -k --source .`。
 
-### GitHub 源码：看新版工作台
+### 打开正式版 Web 工作台
 
 ```sh
-git clone https://github.com/ang-XWBWZ/Pwiki.git
-cd Pwiki
-npm ci
-npm run build
-npm run webpage -- --host 127.0.0.1
+npm install -g @llangtop/pwiki-webpage@1.6.0
+pwiki-webpage --host 127.0.0.1 --port 4317
 ```
 
-打开 [http://127.0.0.1:4317/](http://127.0.0.1:4317/)，添加 Markdown 目录，再打开「控制台」选择项目。若只想从命令行做第一次查证，在已构建的仓库根目录运行：
+打开 [http://127.0.0.1:4317/](http://127.0.0.1:4317/)，在「控制台」选择项目。本机长期使用可按[单用户生产安装](deploy/local-web/README.md)配置登录自启、禁用网页管理来源并检查健康。首次用命令行查证可直接运行：
 
 ```sh
-node cli/dist/index.js start "/path/to/your/markdown-project" --query "项目中确实存在的词"
+pwiki start "/path/to/your/markdown-project" --query "项目中确实存在的词"
 ```
 
 ## 本机里程碑
@@ -62,19 +59,19 @@ node cli/dist/index.js start "/path/to/your/markdown-project" --query "项目中
 
 稳定版在项目目录运行 `pwiki connect .`，把生成的 `pwiki` 条目合并到客户端的 `mcpServers`，然后重连。生成配置不改客户端设置，也不复制 API Key。
 
-源码版可以在构建后先验证一条真实引用：
+正式版可以直接验证一条真实引用：
 
 ```sh
-node cli/dist/index.js connect "/path/to/your/markdown-project" --query "项目中确实存在的词"
+pwiki connect "/path/to/your/markdown-project" --query "项目中确实存在的词"
 ```
 
-这会启动真实的本机 MCP 会话。把配置加入客户端后，再问一次自己的文档，看到原文和行号才算客户端也已接通。源码版只在明确传入 `--write /path/to/client.json` 时写入严格 JSON 配置：保留其他设置，备份已存在的配置，不覆盖不同的 Pwiki 条目。TOML 和 JSONC 手动合并。
+这会启动真实的本机 MCP 会话。把配置加入客户端后，再问一次自己的文档，看到原文和行号才算客户端也已接通。只在明确传入 `--write /path/to/client.json` 时写入严格 JSON 配置：保留其他设置，备份已存在的配置，不覆盖不同的 Pwiki 条目。TOML 和 JSONC 手动合并。
 
 | 可以对 Agent 说 | 应该发生什么 |
 | --- | --- |
 | “这次用的是哪条规则？给我原文。” | 返回带出处的段落；依据不足就说明，不猜。 |
 | “继续上次的导入测试。” | 只恢复相关工作；有多个候选就先澄清，不凭最近更新时间猜。 |
-| “只查上个月关闭的导入里程碑。” | 源码版明确进入历史范围，不把找到的旧结论当现行事实。 |
+| “只查上个月关闭的导入里程碑。” | 明确进入历史范围，不把找到的旧结论当现行事实。 |
 | “把这次结果交给下个 Agent。” | 只在明确授权后保存，再回读确认。 |
 
 可选安装 [Pwiki Skill](skills/pwiki/SKILL.md)。将整个 `skills/pwiki/` 目录放入客户端的 Skill 目录，并保留 `references/`。Skill 不替代 MCP 连接，也不授予写入权限。入口与参数见 [MCP 指南](mcp/README.md)、[CLI 指南](cli/README.md)和[首次接入验收](docs/onboarding.md)。
@@ -82,12 +79,13 @@ node cli/dist/index.js connect "/path/to/your/markdown-project" --query "项目�
 ### 可选：语义和混合检索
 
 ```sh
+npm install -g @huggingface/transformers@^3  # 与 Pwiki 使用同一个 npm prefix
 pwiki setup
 pwiki refresh .
 pwiki search "怎样从上次的工作继续" -s --source .
 ```
 
-先加载，再启用模型并刷新向量，语义和混合检索才能使用向量结果。不开启模型时关键词仍能用。采用可选推理依赖的源码版候选包需要按[模型说明](docs/onboarding.md)补装运行库；这与已发布的 1.5.0 安装方式不同。
+先加载，再启用模型并刷新向量，语义和混合检索才能使用向量结果。不开启模型时关键词仍能用。1.6.0 将推理运行库设为可选依赖；已有向量或模型权重不等于已经安装 JavaScript 运行库。详见[首次接入](docs/onboarding.md)。
 
 ## Docker 自托管
 
@@ -97,7 +95,7 @@ pwiki search "怎样从上次的工作继续" -s --source .
 
 ## 数据放在哪里
 
-Markdown 原件留在自己的目录。索引、项目决策、交接记录和源码版的里程碑归档存放在 `WIKI_HOME`（默认 `~/.pwiki`）。索引可以重建，归档和记录不能从索引重建。备份时一起保留原件、配置和记录，具体见[归档与备份边界](docs/milestone-l1.md#使用与边界)。`WIKI_SOURCE` 只设定本机默认来源，不是权限隔离；`WIKI_MODELS_DIR` 可指定本地模型缓存。
+Markdown 原件留在自己的目录。索引、项目决策、交接记录和里程碑归档存放在 `WIKI_HOME`（默认 `~/.pwiki`）。索引可以重建，归档和记录不能从索引重建。备份时一起保留原件、配置和记录，具体见[归档与备份边界](docs/milestone-l1.md#使用与边界)。`WIKI_SOURCE` 只设定本机默认来源，不是权限隔离；`WIKI_MODELS_DIR` 可指定本地模型缓存。
 
 ## 源码与验证
 

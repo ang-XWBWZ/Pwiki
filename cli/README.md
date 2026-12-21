@@ -5,13 +5,13 @@
 ## 安装
 
 ```bash
-npm install -g @llangtop/pwiki-cli@1.5.0 @llangtop/pwiki-mcp@1.5.0
+npm install -g @llangtop/pwiki-cli@1.6.0 @llangtop/pwiki-mcp@1.6.0
 pwiki --version
 ```
 
 ## 命令
 
-只在终端使用时可以单独安装 CLI。`pwiki connect` 需要在同一安装环境中找到 MCP 包，命令只打印结果，不修改客户端。进入已有 Markdown 文档的目录后即可运行下面的示例。
+只在终端使用时可以单独安装 CLI。`pwiki connect` 需要在同一安装环境中找到 MCP 包，默认只打印结果，不修改客户端；显式指定 `--write` 才修改严格 JSON 配置。进入已有 Markdown 文档的目录后即可运行下面的示例。
 
 ```bash
 pwiki connect .
@@ -21,7 +21,7 @@ pwiki context "项目如何构建" -k --source .
 pwiki resume --source .
 ```
 
-加载后关键词立即可用。要启用语义和混合检索，执行 `pwiki setup` 后再执行 `pwiki refresh <ID>`。外部修改文件后也要刷新。默认搜索模式为 hybrid，语义关闭时仍可获得关键词结果。
+加载后关键词立即可用。1.6.0 的语义运行库是可选的。先在同一 npm prefix 中安装 `@huggingface/transformers@^3`；要启用语义和混合检索，执行 `pwiki setup` 后再执行 `pwiki refresh <ID>`。外部修改文件后也要刷新。默认搜索模式为 hybrid，语义关闭时仍可获得关键词结果。
 
 ### 接手已有任务
 

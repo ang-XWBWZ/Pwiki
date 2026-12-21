@@ -1,6 +1,8 @@
 # Pwiki 首次使用验收
 
-这套流程以 1.5.0 的 Git 版本为基线。以下变更尚未发布到 npm，不要拿现有的 npm 1.5.0 对照新命令。
+以下首次使用流程已随 npm 1.6.0 发布。表格列出原候选包和 Docker 的验收范围；不要将开发环境的验收当成每个使用者环境的结果。
+
+关键词模式不需要模型。语义/混合模式在同一个 npm prefix 中安装 `@huggingface/transformers@^3`，再执行 `pwiki setup`、`pwiki load <目录>`、`pwiki refresh <来源>`。生产常驻见[单用户安装](../deploy/local-web/README.md)。
 
 | 路径 | 完成条件 | 已验证 |
 | --- | --- | --- |
@@ -12,16 +14,19 @@
 
 ## 复测入口
 
+源码构建时，如果 Linux 系统的 libvips 触发 Sharp 本地编译，而你要使用发行方的预构建二进制，可改用 `SHARP_IGNORE_GLOBAL_LIBVIPS=1 npm ci`（本轮实测）。这不是普通 npm 用户安装 Pwiki 的必需步骤。
+
 ```bash
 npm ci
 npm test
 bash ops/test-onboarding-pack.sh
 node --test deploy/preflight.test.mjs
+node deploy/local-web/install-user-service.test.mjs
 docker build -t pwiki-mcp:local -f deploy/Dockerfile .
 bash deploy/smoke.sh
 ```
 
-Linux Node 24 上，`npm test` 使用本地 BGE 通过 109 项，部署预检通过 4 项。测试模型变量、Worker 镜像构建和可选 Docker 验收见 [工作栈说明](../ops/README.md)。
+1.6.0 收尾复测（Linux Node 24.13.1）：`npm test` 使用本地 BGE 通过 160 项（core 100、Node 集成 60），Docker 部署预检通过 4 项；本地 Web 安装器的三组隔离测试覆盖预览、端口或服务冲突、启动失败回退与重复安装。测试模型变量、Worker 镜像构建和可选 Docker 验收见 [工作栈说明](../ops/README.md)。
 
 ## 验收边界
 
