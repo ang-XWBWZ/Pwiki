@@ -53,9 +53,9 @@ export function readiness(status: WikiStatus, selected?: string, setupError?: st
   };
   if (setupError) return { ...overview, state: "setup_error", next: setupError };
   if (!sources.length) return { ...overview, state: "empty",
-    next: "Call wiki_load with a user-selected Markdown directory. Keyword search needs no download or API key." };
+    next: "Call wiki_load with a user-selected Markdown repository. Keyword search needs no download or API key." };
   if (!source) return { ...overview, state: "choose_source",
-    next: "Pass one of the listed source IDs to wiki_context. Use wiki_search for an intentional cross-source search." };
+    next: "Select a repository source ID. Use wiki_status(discoverProjects=true) for declared project entries or wiki_context for explicit source lookup." };
   if (!source.available) return { ...overview, state: "unavailable",
     next: "Reconnect the source directory before calling wiki_refresh. Its index has been preserved." };
   if (!source.indexed || !source.files) return { ...overview, state: source.indexed ? "empty_source" : "needs_refresh",
@@ -65,7 +65,7 @@ export function readiness(status: WikiStatus, selected?: string, setupError?: st
   const state = !semantic ? "keyword" : source.embeddedFiles === source.files ? "hybrid" : "partial";
   return {
     ...overview, state,
-    next: "Call wiki_context with a query for cited passages or omit the query to resume this project.",
+    next: "Call wiki_context for evidence or task candidates. For a declared project entry, use wiki_status(discoverProjects=true).",
     ...(source.needsRefresh ? { maintenance: "Call wiki_refresh for this source to update incomplete indexes." } : {}),
     ...(!semantic ? { optional: "For semantic retrieval, call wiki_enable_semantic with enabled=true, then wiki_refresh." } : {}),
   };

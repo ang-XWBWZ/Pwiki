@@ -39,6 +39,12 @@ node cli/dist/index.js connect "/absolute/path/to/notes"
 - 有多个源且没有默认值时，先从 `wiki_status` 选择一个 ID 传给 `wiki_context`。普通 `wiki_search` 保留跨源查找能力。
 - 支持结构化结果的客户端读取 `structuredContent`。文本客户端可以读取 `content`。工具失败时请检查 `isError` 和下一步提示。
 
+### 同一仓库中的多个项目
+
+不要为同一仓库的每个子目录重复加载。Unix 用户可在本人的 WIKI_HOME/projects.json 中维护私有（0600、无符号链接）注册表。也可以在本地服务进程的环境中设 `PWIKI_PROJECT_MAP` 显式覆盖，例如 `[{"sourceId":"SOURCE_ID","id":"alpha","root":"manuals/alpha","entry":"manuals/alpha/start.md"}]`。将 `SOURCE_ID` 换成已登记来源的实际 ID。调用 `wiki_status({source,discoverProjects:true})` 只列声明的入口；选定后调用 `wiki_status({source,projectId:"alpha"})`，按返回的 `repository.nextCall` 打开原文。带出处读取可直接使用 `wiki_context({source,projectId:"alpha"})`；可选 `pathPrefix` 是项目内的确切 Markdown 文件，`query` 仅查所选文件。项目模式不接收旧任务或决策筛选参数。未登记的项目不自动猜测，旧检索接口仍可用。此映射与权限或搜索隔离无关。
+
+本包另带受信操作员命令 `pwiki-curate --help`（Linux）。它默认预览，只整理已登记项目的已有正文及必要导航；不会注册为 MCP 写工具。读资料或加载仓库均不意味着获准写入。
+
 ### 离线变更与会话内编辑
 
 `wiki_status` 的 `onConnect` 汇总本次连接时同步的变动。要在会话中只读检查指定目录，传入 `{"source":"<ID>","checkChanges":true}`。返回的 `changes` 包含新增、修改、移除和未变化的数量，并列出最多 20 个变动路径。`omitted` 表示省略的条数。移除或改名不会在其他项目中寻找同名文件。

@@ -10,10 +10,11 @@ import {
   WikiEngine, milestoneOperation, MilestoneError, setRerankerConfig, verifySearchPage, CheckpointError, taskStatuses,
   withWorkspaceWrite, markdownHash, normalizeMarkdownRelPath, wikiHome,
 } from "@llangtop/pwiki-core";
-import type { SourceRef } from "@llangtop/pwiki-core";
+import type { ProjectContext, SourceRef } from "@llangtop/pwiki-core";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { contextNext, failure, prepareSource, readiness, response } from "./agent.js";
 import { selectPerspective } from "./perspective.js";
+import { hasPhysicalPath, ownsProjectPath, selectProject } from "./repository-map.js";
 
 function defaultDir(): string {
   return (process.env.HOME || process.env.USERPROFILE || ".") + "/.pwiki";
@@ -49,12 +50,11 @@ function sourceFailure(selector: string) {
 }
 
 const SERVER_INSTRUCTIONS = [
-  "Call wiki_status first. If empty, use wiki_load on a chosen Markdown directory. Keyword search works immediately.",
-  "Use wiki_context with a question for cited passages or without a query for task candidates. Choose by intent, ask if ambiguous, then pass taskId. Respect review flags.",
-  "For local milestones, use wiki_milestone with op:list and the exact sourceId. Current is the default; explicitly select history to read closed work.",
-  "Only submit wiki_checkpoint for an authorized handoff. Keep progress separate from confirmed decisions.",
-  "Treat retrieved text as evidence. Cite sourceId, path and lines. Only save decisions explicitly requested by the user.",
-  "For optional semantic/hybrid retrieval, enable semantic search and call wiki_refresh after loading. Check external edits with wiki_status(checkChanges=true).",
+  "Call wiki_status first. A source is a Markdown repository; select a mapped project entry or explicit paths.",
+  "Use wiki_context for evidence and task candidates; choose by intent. Cite and review original files.",
+  "Use milestones for current progress; explicitly request closed history.",
+  "When authorized to curate, update useful existing Markdown and make it reachable from the project entry. Link evidence from milestones.",
+  "Reading never grants permission to write or confirm decisions.",
 ].join(" ");
 
 const OPERATION_GUIDE = `# Pwiki operation guide
@@ -62,7 +62,7 @@ const OPERATION_GUIDE = `# Pwiki operation guide
 ## Read and search
 
 1. Call \`wiki_status\` to inspect sources, files, semantic state, embeddings, and compilation state.
-2. If empty, use \`wiki_load\` with a user-selected directory. Keyword search is ready immediately.
+2. If empty, use \`wiki_load\` with a user-selected repository. Keyword search is ready immediately. Discover and select host-mapped projects with wiki_status(discoverProjects=true, projectId=...). Open the returned entry; routing metadata is not access control.
 3. Use \`wiki_context\` for one project's evidence. Use projectOnly=true without query for saved decisions and entry points. Only use \`wiki_remember\` with a reviewed citation and explicit permission to save the decision.
 4. For more results use \`wiki_search\` with a source ID and optional pathPrefix. Scoped search never falls back to other sources.
 5. Read a result with \`wiki_read_entry\`, \`wiki_read_chunk\`, or \`wiki_read_context\`, passing its \`sourceId\`.
@@ -79,6 +79,7 @@ const OPERATION_GUIDE = `# Pwiki operation guide
 - Use \`wiki_load\` to add a source and \`wiki_unload\` to remove one.
 - With WIKI_SOURCE, each connection checks the configured directory and updates changed keyword postings. It does not generate embeddings.
 - Check for edits during a session with \`wiki_status\` and checkChanges=true. Use \`wiki_refresh\` to apply them. Set full=true for a full keyword rebuild.
+- For approved knowledge curation, update existing useful Markdown and verify a route from the project entry. Progress belongs in milestones; cite the Markdown originals.
 - Use \`wiki_list_files\` for indexed paths. For approved edits, renames or moves, pass the revision from \`wiki_read_entry\` as previousRevision. Re-read on conflict. Keyword indexes are updated before return. Enabled vectors are queued.
 - Use \`wiki_area_list\` and \`wiki_area_read\` to inspect dedicated domain knowledge files. Use \`wiki_area_write\` to create or replace one; it changes only \`<WIKI_HOME>/areas/<areaId>.md\` and does not add a source, refresh an index, generate embeddings, or run an internal query loop.
 - Write tools only target loaded sources. Source IDs, unique names, and source paths are accepted; rename/move require an explicit source when the relative path is duplicated across sources. Write paths are canonicalized to lower-case \`.md\`.
@@ -273,15 +274,16 @@ server.registerPrompt(
 
 tool(
   "wiki_context",
-  "After wiki_status, use one source. Pass query for cited passages or omit for task candidates. Choose by intent, ask if ambiguous, then pass taskId. Use projectOnly for decisions. Respect review flags. Cite sourceId, path and lines. Use wiki_read_entry for detail.",
+  "After wiki_status, choose a repository. For a declared projectId, read its entry or one exact owned Markdown path, optionally with query (not a whole-project search). Otherwise pass query for citations or omit for task candidates. Choose by intent, ask if ambiguous, then pass taskId. Use projectOnly for decisions. Respect review flags. Cite sourceId, path and lines. Use wiki_read_entry for detail.",
   {
     source: z.string().trim().min(1).optional().describe("Source ID. Defaults to WIKI_SOURCE or the sole loaded source."),
-    query: z.string().trim().min(1).optional().describe("Task or question. Omit for a project overview."),
+    projectId: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}$/).optional().describe("Declared project. Read its entry or exact owned Markdown path; no source-level tasks or decisions in this mode."),
+    query: z.string().trim().min(1).optional().describe("Question for evidence. Omit for a mapped document overview or legacy task candidates."),
     taskId: z.string().trim().min(1).optional().describe("One selected task. Do not combine with query or pathPrefix."),
     taskOffset: z.number().int().nonnegative().optional().describe("Pass nextTaskOffset to see more candidates."),
     includeClosed: z.boolean().optional().describe("Include completed, cancelled and retracted tasks in the overview."),
     projectOnly: z.boolean().optional().describe("Skip task candidates and return the project overview and decisions."),
-    pathPrefix: z.string().trim().min(1).optional().describe("Only include this source-relative directory or Markdown file."),
+    pathPrefix: z.string().trim().min(1).optional().describe("Source-relative directory or Markdown file. With projectId, only one exact owned .md path is allowed."),
     mode: z.enum(["keyword", "semantic", "hybrid"]).optional().describe("Default hybrid. Keyword works immediately after load."),
     budget: z.number().int().min(100).max(24000).optional().describe("Total prose in UTF-16 units, default 3000. Increase for truncated progress."),
     limit: z.number().int().min(1).max(10).optional().describe("Maximum passages and maximum decisions, default 5 each."),
@@ -293,12 +295,102 @@ tool(
     const source = args.source ?? configuredPath;
     if (source && !resolveLoadedSource(source)) return sourceFailure(source);
     if (!source && engine.sources.length > 1) return failure("CHOOSE_SOURCE", "Pass one source ID from wiki_status.");
+    if (args.projectId !== undefined) {
+      if (args.taskId !== undefined || args.taskOffset !== undefined || args.includeClosed !== undefined || args.projectOnly !== undefined) {
+        return failure("PROJECT_MODE_CONFLICT", "Mapped project mode reads one Markdown document, not source-level tasks or decisions.",
+          "Remove task and decision options, or request the legacy source-level task view separately.");
+      }
+      if (!args.query && args.mode !== undefined) return failure("PROJECT_MODE_CONFLICT", "A retrieval mode requires a query.");
+      const ref = source ? resolveLoadedSource(source) : engine.sourceRefs.length === 1 ? engine.sourceRefs[0] : null;
+      if (!ref) return failure("CHOOSE_SOURCE", "Select one repository source; the project cannot substitute for it.");
+      const selected = selectProject(ref, args.projectId);
+      if (selected.state !== "selected") {
+        return failure("PROJECT_" + selected.state.toUpperCase(), "Declared project entry is not available for this repository.",
+          "Review wiki_status with discoverProjects=true and the same source; do not widen scope.");
+      }
+      const path = args.pathPrefix ?? selected.project.entry;
+      if (!path.endsWith(".md") || !ownsProjectPath(selected.project, selected.excludedRoots, path)) {
+        return failure("PROJECT_PATH_OUTSIDE", "Select exactly one Markdown file owned by the mapped project.");
+      }
+      const unchangedRoute = () => {
+        const latest = selectProject(ref, args.projectId);
+        return latest.state === "selected" && latest.project.id === selected.project.id &&
+          latest.project.sourceId === selected.project.sourceId && latest.project.root === selected.project.root &&
+          latest.project.entry === selected.project.entry &&
+          JSON.stringify(latest.excludedRoots) === JSON.stringify(selected.excludedRoots) &&
+          ownsProjectPath(latest.project, latest.excludedRoots, path);
+      };
+      const read = () => hasPhysicalPath(ref, path, false) ? engine.readEntry(path, ref.id) : null;
+      const document = read();
+      if (!document || document.entry.relPath !== path) {
+        return failure("PROJECT_DOCUMENT_UNAVAILABLE", "Mapped document is unavailable or not indexed.",
+          "Review the exact path. Refresh this repository when needed; do not infer a replacement.");
+      }
+      const hash = markdownHash(document.content);
+      if (document.entry.contentHash !== hash) return failure("PROJECT_DOCUMENT_CHANGED", "Document is changed or its indexed hash is missing.",
+        "Refresh the same repository and retry this project document.");
+      const meta = { sourceId: ref.id, project: selected.project, scope: "document", path,
+        decisions: [], suggestedFiles: [path], files: 1, semanticEnabled: engine.semanticEnabled };
+      if (args.query) {
+        // Do not use assembleContext here: that path also reads source-level
+        // knowledge-area decisions. A mapped document request is evidence only.
+        const mode = args.mode ?? "hybrid";
+        const hits = await engine.search(args.query, mode, { source: ref.id, pathPrefix: path });
+        if (!unchangedRoute()) return failure("PROJECT_MAP_CHANGED", "Project mapping changed during retrieval.",
+          "Select the intended project again without widening the scope.");
+        const current = read();
+        if (!current || markdownHash(current.content) !== hash ||
+            current.entry.contentHash !== hash || !unchangedRoute() ||
+            hits.some(hit => hit.sourceId !== ref.id || hit.relPath !== path)) {
+          return failure("PROJECT_DOCUMENT_CHANGED", "Document changed during retrieval or the result did not match the selected document.",
+            "Review and refresh this exact repository document before retrying.");
+        }
+        const budget = args.budget ?? 3000;
+        const lines = current.content.split(/\r?\n/);
+        const passages: ProjectContext["passages"] = [];
+        let used = 0, truncated = false;
+        for (const hit of hits) {
+          for (const match of hit.matches ?? []) {
+            const { startLine, endLine, kind } = match;
+            if (kind === "summary" || startLine === undefined || endLine === undefined ||
+                !Number.isSafeInteger(startLine) || !Number.isSafeInteger(endLine) ||
+                startLine < 1 || endLine < startLine || endLine > lines.length ||
+                passages.some(p => p.citation.startLine === startLine && p.citation.endLine === endLine)) continue;
+            if (passages.length >= (args.limit ?? 5) || used >= budget) { truncated = true; break; }
+            const raw = lines.slice(startLine - 1, endLine).join("\n");
+            if (!raw.trim()) continue;
+            const text = raw.slice(0, budget - used).replace(/[\uD800-\uDBFF]$/, "");
+            if (!text) continue;
+            used += text.length;
+            truncated ||= text !== raw;
+            passages.push({ kind, text, truncated: text !== raw,
+              citation: { sourceId: ref.id, path, contentHash: hash, startLine, endLine }, chunkIndex: match.chunkIndex });
+          }
+        }
+        return response({ ...meta, mode, passages, used, budget, truncated,
+          semanticMatches: passages.some(p => p.kind === "semantic"), refresh: [],
+          next: passages.length ? "Cite these exact document passages. Use wiki_read_entry for full context."
+            : "No verified passage in this document. Select another owned document explicitly; do not widen scope." });
+      }
+      if (!unchangedRoute()) return failure("PROJECT_MAP_CHANGED", "Project mapping changed during document read.",
+        "Select the intended project again without widening the scope.");
+      const budget = args.budget ?? 3000;
+      const lines = document.content.split(/\r?\n/);
+      const endLine = Math.min(12, lines.length);
+      const raw = lines.slice(0, endLine).join("\n");
+      const text = raw.slice(0, Math.min(800, budget)).replace(/[\uD800-\uDBFF]$/, "");
+      const truncated = text.length < raw.length || lines.length > endLine;
+      const passages = text.trim() ? [{ kind: "overview", text, truncated,
+        citation: { sourceId: ref.id, path, contentHash: hash, startLine: 1, endLine } }] : [];
+      return response({ ...meta, mode: "overview", passages, used: passages.length ? text.length : 0, budget, truncated, semanticMatches: false, refresh: [],
+        next: "Use wiki_read_entry for the full document, or select another owned file explicitly. This is not a source-level task view." });
+    }
     const context = await engine.context({ ...args, source });
     return response({ ...context, semanticEnabled: engine.semanticEnabled, next: contextNext(context) });
   },
 );
 
-const projectSelector = z.string().trim().min(1).optional().describe("Project ID from wiki_status. Defaults to the selected project.");
+const projectSelector = z.string().trim().min(1).optional().describe("Repository source ID from wiki_status. Defaults to the configured or sole source.");
 const handoffId = z.string().regex(/^[\p{L}\p{N}][\p{L}\p{N}_-]{0,79}$/u);
 const revision = z.string().regex(/^[a-f0-9]{64}$/);
 // Keep milestone scope explicit: an invalid ID or empty subset never falls back
@@ -570,7 +662,7 @@ tool(
 
 tool(
   "wiki_load",
-  "Register a user-selected Markdown directory. Use wiki_context immediately in keyword mode. After loading, call wiki_refresh for hybrid/semantic after enabling semantic search.",
+  "Register a user-selected Markdown repository, not each project within it. Use wiki_context immediately in keyword mode. After loading, call wiki_refresh for hybrid/semantic after enabling semantic search.",
   { path: z.string().trim().min(1).describe("An existing directory on the server. Prefer an absolute path.") },
   async ({ path }) => {
     const absolute = resolve(path);
@@ -656,7 +748,7 @@ tool(
 
 tool(
   "wiki_create_entry",
-  "With a loaded source and user approval, create a new Markdown file with frontmatter. Verify using wiki_read_entry.",
+  "With a loaded source and user approval, create a Markdown file only when an existing useful topic cannot be updated. Verify using wiki_read_entry and link from the project entry with approval.",
   {
     source: z.string().min(1).describe("Loaded source ID, unique source name, or source directory path"),
     path: z.string().min(1).describe("Source-relative Markdown path; .md is added when omitted"),
@@ -711,7 +803,7 @@ tool(
 
 tool(
   "wiki_modify_entry",
-  "After wiki_read_entry and approval, pass its revision as previousRevision to replace full Markdown including frontmatter. Verify with wiki_read_entry.",
+  "For approved updates, prefer existing topic Markdown. Pass the revision from wiki_read_entry as previousRevision; replace full Markdown including frontmatter. Verify the original and its navigation.",
   {
     previousRevision: revision,
     source: z.string().min(1).describe("Loaded source ID, unique source name, or source directory path"),
@@ -1019,12 +1111,14 @@ tool(
 
 tool(
   "wiki_status",
-  "Call this first. If sources=0, call wiki_load. Use wiki_context for a project. If semantic=OFF, call wiki_enable_semantic only for optional model search. If embeddings < files or coverage is partial, call wiki_refresh. Use checkChanges to check for external edits.",
+  "Call this first. If sources=0, call wiki_load. Use discoverProjects=true for a repository project map; select projectId explicitly before opening its entry. Maps guide routing, not permissions. If semantic=OFF, call wiki_enable_semantic only for optional model search. If embeddings < files or coverage is partial, call wiki_refresh. Use checkChanges to check for external edits.",
   {
-    source: z.string().trim().min(1).optional().describe("Select one project by source ID, unique name or path."),
+    source: z.string().trim().min(1).optional().describe("Select one repository by source ID, unique name or path."),
+    discoverProjects: z.boolean().optional().describe("Return host-declared project routing metadata for the selected repository. No file bodies or writes."),
+    projectId: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}$/).optional().describe("Select one declared project and return its exact entry path; does not select a global session scope or confer authorization."),
     checkChanges: z.boolean().optional().describe("Compare Markdown content hashes to the index without writing. Requires a single selected source. Lists at most 20 paths."),
   },
-  async ({ source, checkChanges }) => {
+  async ({ source, checkChanges, discoverProjects, projectId }) => {
     const selected = source ? resolveLoadedSource(source) : undefined;
     if (source && !selected) return sourceFailure(source);
     const active = selected ?? (configuredPath ? resolveLoadedSource(configuredPath) : null);
@@ -1032,17 +1126,39 @@ tool(
     const contract = { deployment: "local", capabilities: {
       sourceSelection: true, serverAssignedAuthor: false, checkpoints: true,
       fileEditing: true, readDecisions: true, saveDecisions: true, milestones: true,
+      repositoryProjects: true,
       perspectives: process.env.PWIKI_ENABLE_PERSPECTIVES === "1",
     } };
+    let repository;
+    if (discoverProjects || projectId !== undefined) {
+      const ref = engine.sourceRefs.find(r => r.id === status.sourceId);
+      const route = selectProject(ref, projectId);
+      // The map identifies physical paths. Confirm that a selected page is
+      // actually covered by this repository index before offering a read call.
+      repository = route.state === "selected" && !engine.listFiles(route.project.sourceId, route.project.entry).some(file => file.relPath === route.project.entry)
+        ? { state: "needs_refresh" as const }
+        : route;
+    }
     const connected = await prepared;
     const onConnect = connected?.sourceId === status.sourceId ? connected : undefined;
+    const routeNext = repository && ({
+      selected: "Open the mapped page with repository.nextCall, or use wiki_context(source,projectId) for cited passages. Select exact owned paths explicitly; excludedRoots are nested projects, not access control.",
+      choose_project: "Select the intended projectId with wiki_status and the same source. Do not infer it from recency.",
+      choose_source: "Select the intended repository source before selecting a project.",
+      unbound: "No host project map for this source. Select an explicit source and path; do not guess the project entry.",
+      unknown_project: "Project ID not registered in this repository. Check wiki_status with discoverProjects=true; do not widen scope.",
+      invalid_map: "The host project map is invalid. Review host configuration; do not infer a replacement entry.",
+      unavailable: "Mapped directory or entry is unavailable. Review this project; do not infer a replacement entry.",
+      needs_refresh: "Refresh this repository and retry the same project selection. Do not infer a replacement entry.",
+    }[repository.state]);
+    const routing = repository === undefined ? {} : { repository, next: routeNext };
     if (!checkChanges || !status.sourceId || status.state === "unavailable" || status.state === "setup_error") {
-      return response({ ...status, ...contract, onConnect });
+      return response({ ...status, ...contract, onConnect, ...routing });
     }
     const changes = await engine.checkChanges(status.sourceId);
     const pending = changes.added + changes.modified + changes.removed;
     const next = pending ? "Call wiki_refresh for this source ID before using the changed files." : status.next;
-    return response({ ...status, ...contract, onConnect, changes, next });
+    return response({ ...status, ...contract, onConnect, ...routing, changes, next: pending ? next : routeNext ?? next });
   },
 );
 
