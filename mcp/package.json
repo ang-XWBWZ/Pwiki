@@ -5,9 +5,10 @@
   "type": "module",
   "main": "./dist/index.js",
   "bin": {
-    "pwiki-mcp": "./dist/index.js"
+    "pwiki-mcp": "./dist/index.js",
+    "pwiki-curate": "./operator/publish.mjs"
   },
-  "files": ["dist", "README.md"],
+  "files": ["dist", "operator", "README.md"],
   "scripts": {
     "build": "tsc --build --force",
     "start": "node dist/index.js"

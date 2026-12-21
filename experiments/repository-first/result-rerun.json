@@ -1,0 +1,20 @@
+{
+  "passed": 13,
+  "tests": [
+    "one registered repository; exact re-load is not a new source",
+    "multiple projects: metadata only before selection; nested project excluded",
+    "no grant: no Markdown write, including registration and preview",
+    "sibling, nested, public and traversal out of scope before opening target",
+    "missing page does not silently create or choose a name",
+    "real MCP body then hub CAS; independent filesystem readback, handwritten navigation preserved",
+    "exact replay and already reachable hub: zero writes",
+    "stale body is not overwritten",
+    "competing edit: truthful partial receipt, old grant cannot rebase; approved repair writes navigation only",
+    "existing reference-style relative navigation does not generate duplicate link",
+    "grant for earlier exact bytes cannot authorize fresh wording",
+    "unsafe automatic append inside an open code fence: preview stops before touching the body",
+    "no implicit milestone, area, baseline decision or new page writes"
+  ],
+  "mcpSha256": "d222294736c57104a7e97090a02a190af88a6e760d33c699117286d721f802d6",
+  "surface": "real stdio MCP, isolated fake repository, local host grant fixture; no production service or model involved"
+}

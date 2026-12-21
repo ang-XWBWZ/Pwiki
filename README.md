@@ -76,6 +76,8 @@ pwiki connect "/path/to/your/markdown-project" --query "项目中确实存在的
 | “只查上个月关闭的导入里程碑。” | 明确进入历史范围，不把找到的旧结论当现行事实。 |
 | “把这次结果交给下个 Agent。” | 只在明确授权后保存，再回读确认。 |
 
+想让同事不用 Pwiki 也能接手？见[项目入口与仓库整理](docs/repository-content.md)：同一仓库可标出多个项目入口，里程碑记进度，正文留在仓库。
+
 可选安装 [Pwiki Skill](skills/pwiki/SKILL.md)。将整个 `skills/pwiki/` 目录放入客户端的 Skill 目录，并保留 `references/`。Skill 不替代 MCP 连接，也不授予写入权限。入口与参数见 [MCP 指南](mcp/README.md)、[CLI 指南](cli/README.md)和[首次接入验收](docs/onboarding.md)。
 
 ### 可选：语义和混合检索
