@@ -1,6 +1,6 @@
 {
   "name": "@llangtop/pwiki-core",
-  "version": "1.6.0",
+  "version": "1.7.0-rc.1",
   "description": "Wiki knowledge base engine — keyword/semantic/hybrid search with local ONNX embeddings",
   "type": "module",
   "main": "./dist/index.js",

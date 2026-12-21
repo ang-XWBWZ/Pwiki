@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install a single-user loopback Web frontend for an existing Pwiki 1.6.0 home.
+# Install a single-user loopback Web frontend for supported stable/candidate packages.
 # The authoritative Markdown/indexes and active stdio MCP processes stay in place.
 set -euo pipefail
 umask 077
@@ -15,7 +15,16 @@ node=$(realpath "$(command -v node)")
 global_root=$(npm root --global)
 web=$(realpath "$global_root/@llangtop/pwiki-webpage/dist/server.js")
 [[ -f $web && -x $node ]] || { echo "Install the released Node/Web package first" >&2; exit 1; }
-"$node" -e 'const fs=require("node:fs"),p=require("node:path");if(+process.versions.node.split(".")[0]<22)process.exit(1);for(const n of ["core","api","webpage"]){const d=p.join(process.argv[1],"@llangtop","pwiki-"+n);if(fs.lstatSync(d).isSymbolicLink()||JSON.parse(fs.readFileSync(p.join(d,"package.json"))).version!=="1.6.0")process.exit(1)}' "$global_root" || { echo "Expected installed, non-workspace-linked 1.6.0 core/API/Web packages and Node >=22" >&2; exit 1; }
+version=$("$node" -e '
+  const fs=require("node:fs"),p=require("node:path");
+  if(+process.versions.node.split(".")[0]<22)process.exit(1);
+  const vs=new Set(["core","api","webpage"].map(n=>{
+    const d=p.join(process.argv[1],"@llangtop","pwiki-"+n);
+    if(fs.lstatSync(d).isSymbolicLink())process.exit(1);
+    return JSON.parse(fs.readFileSync(p.join(d,"package.json"))).version;
+  }));
+  const [v]=vs;if(vs.size!==1||!["1.6.0","1.7.0-rc.1"].includes(v))process.exit(1);
+  console.log(v);' "$global_root") || { echo "Expected matching, installed core/API/Web packages (1.6.0 or 1.7.0-rc.1) and Node >=22" >&2; exit 1; }
 # Fail closed on strings requiring systemd unit-specifier or command-line escaping.
 for x in "$node" "$web" "$DATA"; do [[ "$x" =~ ^/[a-zA-Z0-9._@/+:-]+$ ]] || { echo "Unsupported path; create a reviewed unit manually" >&2; exit 1; }; done
 dir=${XDG_CONFIG_HOME:-"$HOME/.config"}/systemd/user
@@ -23,7 +32,7 @@ target="$dir/$name"
 render(){
 cat <<UNIT
 [Unit]
-Description=Pwiki 1.6.0 local knowledge console (loopback only)
+Description=Pwiki $version local knowledge console (loopback only)
 ConditionPathIsDirectory=$DATA
 
 [Service]

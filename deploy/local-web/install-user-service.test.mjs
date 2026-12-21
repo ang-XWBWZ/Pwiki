@@ -26,7 +26,7 @@ esac`);
   const path=join(config,"systemd/user/pwiki-web.service");
   const env={...process.env,WIKI_HOME:data,HOME:root,XDG_CONFIG_HOME:config,ROOT:root,PREFIX:prefix,PATH:bin+":"+process.env.PATH};
   const run=(args,more)=>spawnSync("bash",[script,args],{encoding:"utf8",env:{...env,...more}});
-  return {root,path,data,run};
+  return {root,path,data,prefix,run};
 }
 test("preview is loopback-only, private and has no side effects; invalid args and symlink homes fail",t=>{
   const f=fixture(t),r=f.run("--preview");assert.equal(r.status,0,r.stderr);
@@ -38,6 +38,14 @@ test("occupied port and mismatched existing unit are left untouched",t=>{
   const f=fixture(t);assert.notEqual(f.run("--install",{OCCUPIED:"1"}).status,0);assert.equal(existsSync(f.path),false);
   mkdirSync(join(f.root,"config/systemd/user"),{recursive:true});writeFileSync(f.path,"old");
   assert.notEqual(f.run("--install").status,0);assert.equal(readFileSync(f.path,"utf8"),"old");
+});
+test("render only an all-matching, supported package version",t=>{
+  const f=fixture(t);
+  const set=(n,v)=>writeFileSync(join(f.prefix,"@llangtop","pwiki-"+n,"package.json"),JSON.stringify({version:v}));
+  set("core","1.7.0-rc.1");assert.notEqual(f.run("--preview").status,0);
+  for(const n of ["api","webpage"])set(n,"1.7.0-rc.1");
+  const r=f.run("--preview");assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/Description=Pwiki 1\.7\.0-rc\.1 /);
+  for(const n of ["core","api","webpage"])set(n,"unexpected");assert.notEqual(f.run("--preview").status,0);
 });
 test("start failure removes only our new unit; successful install is reusable",t=>{
   const f=fixture(t);const bad=f.run("--install",{FAIL_START:"1"});assert.notEqual(bad.status,0,bad.stdout);assert.equal(existsSync(f.path),false);

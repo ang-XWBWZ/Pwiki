@@ -1,6 +1,6 @@
 {
   "name": "@llangtop/pwiki-webpage",
-  "version": "1.6.0",
+  "version": "1.7.0-rc.1",
   "files": ["dist", "README.md"],
   "description": "Browser page adapter for the Pwiki HTTP API",
   "type": "module",
@@ -25,7 +25,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@llangtop/pwiki-api": "1.6.0"
+    "@llangtop/pwiki-api": "1.7.0-rc.1"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

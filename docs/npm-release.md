@@ -1,4 +1,4 @@
-# npm 正式版本 1.6.0
+# npm 稳定版与源码候选版
 
 1.6.0 已在官方 npm 发布；Core、API、CLI、MCP、Webpage 的 `gitHead` 均为 `938412971327ab090925117862023d30d6b1a83b`。这版包含本机里程碑、归档时间线和范围检索，不含生产多端离线同步。根包和独立 DSH 不在五包中。**不要再次发布相同版本。**
 
@@ -12,6 +12,25 @@ npm view @llangtop/pwiki-core dist-tags.latest --registry=https://registry.npmjs
 ```
 
 依次检查 `core`、`api`、`cli`、`mcp`、`webpage`；可在临时目录用 `npm pack <包名>@1.6.0` 下载归档，核对 SHA-512 和实际安装文件。GitHub main、Git 标签、npm 与本机安装分别核验；其中一项不会自动更新另一项。
+
+## 本机安装源码候选
+
+`1.7.0-rc.1` 为 Git 源码候选，不等于 npm 的 latest。先在干净 checkout 构建，再把**同一提交**的五包实际装入单独的 npm prefix。以下命令不登录、不发布、不改已有全局安装或知识库：
+
+```sh
+npm ci
+npm run build
+stage=$(mktemp -d)
+mkdir -p "$stage/archives" "$stage/prefix"
+npm pack --workspaces --pack-destination "$stage/archives"
+npm install --global --prefix "$stage/prefix" "$stage/archives"/*.tgz
+"$stage/prefix/bin/pwiki" --version
+"$stage/prefix/bin/pwiki-curate" --help
+```
+
+要在 Linux/macOS 测试真实接入，准备一个独立 Markdown 目录/测试词，并给进程设置新的 `WIKI_HOME`；从候选 prefix 的 `bin` 使用 `pwiki start`、`pwiki connect --query`，核对返回路径与行号。Windows 的 prefix 可执行文件位于 prefix 根目录，不在 `bin/` 下。其他客户端要使用该候选时，显式指定同一 prefix 的 `pwiki-mcp`。
+
+需要替换日常安装时，先保留旧版五包、当前 unit、技能和知识库备份。在无人写入的维护窗口安装同一组 tarball（不混用 registry 的旧依赖），核实 CLI、MCP 握手、本机 Web 和原有知识源。只有已登记服务的用户需要重启服务。失败时恢复同一组旧包和原 unit，不要用旧数据库覆盖正在写入的知识库。个人修改过的 Skill 先保存并比较；不要整个覆盖技能目录。回退及服务边界见[本机安装](../deploy/local-web/README.md)。
 
 ## 维护者：未来新版本
 
