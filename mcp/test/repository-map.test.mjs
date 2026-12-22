@@ -29,7 +29,7 @@ function fixture(t) {
     ["beta", "work/beta", "work/beta/entry.md"],
     ["public", "public", "public/entry.md"],
   ].map(([id, root, entry]) => ({ id, root, entry, sourceId: source.id }));
-  return { source, rows, create, env: { WIKI_HOME: join(temp, "state"), WIKI_MODELS_DIR: join(temp, "models"), WIKI_SOURCE: "" } };
+  return { source, rows, create, env: { PWIKI_TRUSTED_OPERATOR_WRITE:"1", WIKI_HOME: join(temp, "state"), WIKI_MODELS_DIR: join(temp, "models"), WIKI_SOURCE: "" } };
 }
 
 test("map is a metadata-only routing declaration with explicit selection and nested ownership", t => {

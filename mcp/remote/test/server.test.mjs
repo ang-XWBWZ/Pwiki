@@ -185,7 +185,7 @@ if (!tlsDir) {
         resourceUrl, bindHost: "127.0.0.1", bindPort: 0, refreshIntervalSeconds: 1,
         tls: { certFile, keyFile },
         oauth: { issuer, introspectionUrl: issuer + "/introspect", clientId: "fixture-introspector", clientSecretFile },
-        accessFile, projects,
+        accessFile, projects: projects.map(p => ({...p, allowLegacyCheckpointWrite:true})),
       };
 
       // Author the fixture decision through the real local SDK, before the
@@ -195,7 +195,7 @@ if (!tlsDir) {
         await mkdir(projectA.dataDir, { mode: 0o700 });
         await local.connect(new StdioClientTransport({
           command: process.execPath, args: [fileURLToPath(new URL("../../dist/index.js", import.meta.url))],
-          cwd: projectA.dataDir, env: { WIKI_HOME: projectA.dataDir, WIKI_SOURCE: projectA.sourcePath },
+          cwd: projectA.dataDir, env: { PWIKI_TRUSTED_OPERATOR_WRITE:"1", WIKI_HOME: projectA.dataDir, WIKI_SOURCE: projectA.sourcePath },
         }));
         const { sourceId } = await invoke(local, "wiki_status");
         const evidence = await invoke(local, "wiki_context", { source: sourceId, query: "amberorchid", mode: "keyword" });
@@ -331,7 +331,7 @@ if (!tlsDir) {
       await mkdir(restoredData);
       assert.deepEqual(await readdir(restoredData), []);
       remote = await startRemoteServer({
-        ...config, projects: [{ ...projectA, sourcePath: movedSource, dataDir: restoredData }, projectB],
+        ...config, projects: [{ ...projectA, sourcePath: movedSource, dataDir: restoredData, allowLegacyCheckpointWrite:true }, projectB],
       });
       const restored = await connect("alice", "restored-desktop");
       const { checkpoint: recovered } = await invoke(restored, "wiki_context", { taskId });

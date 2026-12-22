@@ -28,7 +28,7 @@ const configSchema = z.object({
   accessFile: absolutePath,
   projects: z.array(z.object({
     id: z.string().regex(projectIdPattern),
-    dataDir: absolutePath, sourcePath: absolutePath,
+    dataDir: absolutePath, sourcePath: absolutePath, allowLegacyCheckpointWrite: z.boolean().optional(),
   }).strict()).min(1).max(32),
 }).strict();
 

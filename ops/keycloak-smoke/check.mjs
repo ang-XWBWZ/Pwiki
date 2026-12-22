@@ -86,7 +86,7 @@ async function prepare() {
       clientSecretFile: "/etc/pwiki/introspection.secret",
     },
     accessFile: "/etc/pwiki/access.json",
-    projects: [{ id: "demo", sourcePath: "/srv/pwiki/sources/project", dataDir: "/srv/pwiki/state/project" }],
+    projects: [{ id: "demo", sourcePath: "/srv/pwiki/sources/project", dataDir: "/srv/pwiki/state/project", allowLegacyCheckpointWrite: true }],
   });
   await writeJson(aclPath, { grants: segmented ? [{ subject, projectId: "demo", role: "write", author: "Network Fixture" }] : [] });
 }

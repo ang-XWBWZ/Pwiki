@@ -20,12 +20,12 @@ function fixture(t) {
   mkdirSync(join(project, "docs"), { recursive: true });
   const file = join(project, "docs", "guide.md");
   writeFileSync(file, note);
-  return { dir, project, file, env: { WIKI_HOME: join(dir, "wiki"), WIKI_MODELS_DIR: join(dir, "models") } };
+  return { dir, project, file, env: { PWIKI_TRUSTED_OPERATOR_WRITE:"1", WIKI_HOME: join(dir, "wiki"), WIKI_MODELS_DIR: join(dir, "models") } };
 }
 
 async function connect(env, run, launch = { command: process.execPath, args: [server] }) {
   const client = new Client({ name: "fresh-agent", version: "1" });
-  const transport = new StdioClientTransport({ ...launch, env, stderr: "pipe" });
+  const transport = new StdioClientTransport({ ...launch, env: { PWIKI_TRUSTED_OPERATOR_WRITE: "1", ...env }, stderr: "pipe" });
   let diagnostics = "";
   transport.stderr.on("data", data => { diagnostics += data; });
   client.onerror = error => { diagnostics += String(error); };
@@ -122,7 +122,7 @@ test("an empty install tells an agent what to do and serves citations without mo
     assert.equal(status.capabilities.sourceSelection, true);
     assert.equal(status.capabilities.serverAssignedAuthor, false);
     assert.equal(status.capabilities.perspectives, false);
-    assert.match(status.next, /wiki_load/);
+    assert.match(status.next, /pwiki load/);
     assert.equal((await call("wiki_context", {}, true)).code, "NO_SOURCE");
     assert.equal((await call("wiki_load", { path: join(dir, "missing") }, true)).code, "INVALID_DIRECTORY");
     const loaded = await call("wiki_load", { path: project });
@@ -678,4 +678,59 @@ test("M6: two explicit perspectives keep the same project evidence without shari
     assert.deepEqual(missing.perspective.withheld, [{ id: "reliability-case", state: "unavailable" }]);
     assert.deepEqual(readFileSync(store), stored);
   });
+});
+
+test("default MCP discloses no physical repository or home path and cannot acquire writes", async t => {
+  const {project, file, env}=fixture(t);
+  await connect({...env, WIKI_SOURCE:project, PWIKI_TRUSTED_OPERATOR_WRITE:"0"}, async (call,c) => {
+    const s=await call("wiki_status",{checkChanges:true});
+    const data=JSON.stringify(s);
+    assert(!data.includes(project));
+    assert(!data.includes(env.WIKI_HOME));
+    assert.match(s.sourcePathHint,/pwiki source-path/);
+    assert.equal(s.capabilities.fileEditing,false);
+    assert.equal(s.capabilities.milestoneWriting,false);
+    const names=(await c.listTools()).tools.map(t=>t.name);
+    const forbidden=["wiki_load","wiki_unload","wiki_create_entry","wiki_modify_entry","wiki_checkpoint","wiki_remember","wiki_milestone_write","wiki_compile"];
+    for(const name of forbidden) {
+      assert(!names.includes(name));
+      const r=await c.callTool({name,arguments:{authorization:"user",path:"docs/guide.md",content:"do not write"}});
+      assert(r.isError,name);
+    }
+    assert.equal((await call("wiki_read_entry",{path:"docs/guide.md"})).content,note);
+    for(const path of [file,"../docs/guide.md","C:/docs/guide.md","C:guide.md","\\\\server\\share\\guide.md"]) {
+      const r=await call("wiki_read_entry",{path},true);
+      assert.equal(r.code,"INVALID_PATH");
+      assert(!JSON.stringify(r).includes(project));
+    }
+    const sourceError=await call("wiki_status",{source:project},true);
+    assert(!JSON.stringify(sourceError).includes(project));
+  });
+  assert.equal(readFileSync(file,"utf8"),note);
+  const id=JSON.parse(execFileSync(process.execPath,[cli,"status","--json"],{env})).sources[0];
+  const status=execFileSync(process.execPath,[cli,"status","--json"],{env,encoding:"utf8"});
+  assert(!status.includes(project) && !status.includes(env.WIKI_HOME));
+  assert.equal(execFileSync(process.execPath,[cli,"source-path",id],{env,encoding:"utf8"}).trim(),project);
+});
+
+test("attachment plan preserves original bytes and publishes only the approved relative target", t => {
+  const {project,dir,env}=fixture(t);
+  const id=JSON.parse(execFileSync(process.execPath,[cli,"connect",project],{env,encoding:"utf8"})).mcpServers.pwiki.env.WIKI_SOURCE;
+  assert.equal(id,project);
+  execFileSync(process.execPath,[cli,"load",project],{env});
+  const source=JSON.parse(execFileSync(process.execPath,[cli,"status","--json"],{env})).sources[0];
+  const data=Buffer.from([0,255,0,3]);
+  const name="docs/fixture.png", file=join(project,name);
+  const args=["attach",name,"--source",source];
+  const invoke=(args,input)=>execFileSync(process.execPath,[cli,...args],{env,input,encoding:"utf8",stdio:["pipe","pipe","pipe"]});
+  const preview=JSON.parse(invoke(args,data));
+  assert.equal(preview.saved,false); assert(!existsSync(file));
+  assert.throws(()=>invoke([...args,"--apply",preview.preview],Buffer.from("changed")));
+  assert(!existsSync(file));
+  assert.equal(JSON.parse(invoke([...args,"--apply",preview.preview],data)).saved,true);
+  assert.deepEqual(readFileSync(file),data);
+  assert.throws(()=>invoke([...args,"--apply",preview.preview],data));
+  assert.throws(()=>invoke(["attach",file,"--source",source],data));
+  assert.throws(()=>invoke(["attach","../outside.png","--source",source],data));
+  assert(!existsSync(join(dir,"outside.png")));
 });

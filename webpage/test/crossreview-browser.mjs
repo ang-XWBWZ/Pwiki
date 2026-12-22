@@ -7,7 +7,7 @@ import { startPwikiWebpage } from '../dist/server.js';
 
 const { chromium } = await import(process.env.PWIKI_PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PWIKI_PLAYWRIGHT_MODULE).href : 'playwright');
 const dir = await mkdtemp(join(tmpdir(), 'pwiki-browser-cross-'));
-const app = await startPwikiWebpage({ port: 0, basePath: join(dir, 'state'), backgroundEmbeddings: false });
+const app = await startPwikiWebpage({ allowSourceManagement: true, allowRepositoryWrites: true, port: 0, basePath: join(dir, 'state'), backgroundEmbeddings: false });
 let browser;
 const notes = { 'a.md': '# Chain of custody\n\nSeal A17.', 'b.md': '# Inventory\n\nTray T2.', 'c.md': '# Calibration\n\nInstrument M4.' };
 const draft = '# Draft calibration note\n\nReweigh tray T2 before clearance.';

@@ -41,7 +41,7 @@ cat > "$PWIKI_PRIVATE_DIR/server.json" <<CONFIG
     "clientId":"fixture-client","clientSecretFile":"/etc/pwiki/introspection.secret"},
   "accessFile":"/etc/pwiki/access.json",
   "refreshIntervalSeconds":1,
-  "projects":[{"id":"demo","sourcePath":"/srv/pwiki/sources/project","dataDir":"/srv/pwiki/state/project"}]
+  "projects":[{"id":"demo","sourcePath":"/srv/pwiki/sources/project","dataDir":"/srv/pwiki/state/project","allowLegacyCheckpointWrite":true}]
 }
 CONFIG
 cat > "$PWIKI_PRIVATE_DIR/access.json" <<'GRANTS'

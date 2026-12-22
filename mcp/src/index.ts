@@ -8,7 +8,7 @@ import { resolve } from "node:path";
 import { z } from "zod";
 import {
   WikiEngine, milestoneOperation, MilestoneError, setRerankerConfig, verifySearchPage, CheckpointError, taskStatuses,
-  withWorkspaceWrite, markdownHash, normalizeMarkdownRelPath, wikiHome,
+  withWorkspaceWrite, markdownHash, normalizeMarkdownRelPath, normalizeRelPath, wikiHome,
 } from "@llangtop/pwiki-core";
 import type { ProjectContext, SourceRef } from "@llangtop/pwiki-core";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -31,31 +31,39 @@ try {
     backgroundEmbeddings: true,
     onWarning: () => {}, // Optional model failures are reported by wiki_status.
   });
-} catch (error) {
-  homeError = `Pwiki could not initialize its data directory. ${error instanceof Error ? error.message : String(error)}`;
+} catch {
+  homeError = "Pwiki could not initialize its local data directory.";
 }
 
 function resolveLoadedSource(selector: string): SourceRef | null {
   const value = selector.trim();
   if (!value) return null;
   const refs = engine.sourceRefs;
-  const direct = refs.find((ref) => ref.id === value || ref.path === resolve(value));
+  const direct = refs.find((ref) => ref.id === value);
   if (direct) return direct;
   const byName = refs.filter((ref) => ref.name === value);
   return byName.length === 1 ? byName[0] : null;
 }
 
-function sourceFailure(selector: string) {
-  return failure("UNKNOWN_SOURCE", `Source not found or ambiguous: ${selector}`);
+function sourceFailure(_selector: string) {
+  return failure("UNKNOWN_SOURCE", "Source not found or ambiguous. Use a source ID.");
 }
 
-const legacyAreaWrite = process.env.PWIKI_ENABLE_LEGACY_AREA_WRITE === "1";
+// Deployment policy, not a call argument. Never enable for general-purpose agents.
+const operatorWrites = process.env.PWIKI_TRUSTED_OPERATOR_WRITE === "1";
+const delegatedCheckpoint = process.env.PWIKI_TRUSTED_CHECKPOINT_WRITE === "1";
+const legacyAreaWrite = operatorWrites && process.env.PWIKI_ENABLE_LEGACY_AREA_WRITE === "1";
+const operatorTools = new Set([
+  "wiki_load", "wiki_unload", "wiki_create_entry", "wiki_modify_entry", "wiki_rename_entry",
+  "wiki_move_entry", "wiki_milestone_write", "wiki_remember", "wiki_register_model",
+  "wiki_compile", "wiki_compile_all", "wiki_get_compile_prompt", "wiki_area_write",
+]);
 
 const SERVER_INSTRUCTIONS = [
   "Call wiki_status first. A source is a Markdown repository; select a mapped project entry or explicit paths.",
   "Use wiki_context for evidence and task candidates; choose by intent. Cite and review original files.",
   "Use repository milestones for current progress; explicitly request closed history.",
-  "The selected repository is authoritative. Save deliverables, attachments, reviewed decisions and reusable knowledge in the authorized repository, not in WIKI_HOME. Verify the repository path and navigate from the project entry. A milestone references repository evidence; legacy local records are not repository copies.",
+  "The selected repository is authoritative. Save deliverables, attachments, reviewed decisions and reusable knowledge in the authorized repository, not in WIKI_HOME. Use repository IDs and relative paths. Do not bypass read-only sessions with shell or direct file writes. Use a separately approved local operator workflow; for non-Markdown bytes, the local operator can preview pwiki attach. A milestone references repository evidence; legacy local records are not repository copies.",
   "Reading never grants permission to write or confirm decisions.",
 ].join(" ");
 
@@ -64,7 +72,7 @@ const OPERATION_GUIDE = `# Pwiki operation guide
 ## Read and search
 
 1. Call \`wiki_status\` to inspect sources, files, semantic state, embeddings, and compilation state.
-2. If empty, use \`wiki_load\` with a user-selected repository. Keyword search is ready immediately. Discover and select repository-declared projects with wiki_status(discoverProjects=true, projectId=...). Open the returned entry; routing metadata is not access control.
+2. If empty, have the local operator register the approved repository. Keyword search is ready immediately. Discover and select repository-declared projects with wiki_status(discoverProjects=true, projectId=...). Open the returned entry; routing metadata is not access control.
 3. Use \`wiki_context\` for one project's evidence. Use projectOnly=true without query for saved decisions and entry points. Record approved decisions in repository Markdown. Legacy decision records are historical or auxiliary, not the only copy.
 4. For more results use \`wiki_search\` with a source ID and optional pathPrefix. Scoped search never falls back to other sources.
 5. Read a result with \`wiki_read_entry\`, \`wiki_read_chunk\`, or \`wiki_read_context\`, passing its \`sourceId\`.
@@ -78,7 +86,7 @@ const OPERATION_GUIDE = `# Pwiki operation guide
 
 ## Maintain sources and entries
 
-- Use \`wiki_load\` to add a source and \`wiki_unload\` to remove one.
+- Ordinary clients cannot add or remove repositories; ask the local operator.
 - With WIKI_SOURCE, each connection checks the configured directory and updates changed keyword postings. It does not generate embeddings.
 - Check for edits during a session with \`wiki_status\` and checkChanges=true. Use \`wiki_refresh\` to apply them. Set full=true for a full keyword rebuild.
 - For approved knowledge curation, update existing useful Markdown and verify a route from the project entry. Progress belongs in milestones; cite the Markdown originals.
@@ -135,9 +143,10 @@ function text(msg: string) {
 }
 
 const configuredPath = process.env.WIKI_SOURCE?.trim() || undefined;
+const configuredSource = () => engine.sourceRefs.find(ref => ref.path === configuredPath)?.id;
 let setupError: string | undefined;
-const prepared = homeError ? null : prepareSource(engine!, configuredPath).catch(error => {
-  setupError = error instanceof Error ? error.message : String(error);
+const prepared = homeError ? null : prepareSource(engine!, configuredPath).catch(() => {
+  setupError = "The locally configured repository is unavailable. Check WIKI_SOURCE on the host.";
 });
 const reads = new Set(["wiki_milestone", "wiki_status", "wiki_context", "wiki_perspective", "wiki_minutes", "wiki_list_files", "wiki_search", "wiki_read_entry", "wiki_read_chunk",
   "wiki_read_context", "wiki_area_read", "wiki_area_list", "wiki_list_models", "wiki_llm_status",
@@ -150,6 +159,8 @@ const destructive = new Set(["wiki_milestone_write", "wiki_unload", "wiki_modify
 
 function tool<T extends z.ZodRawShape>(name: string, description: string, schema: T,
   run: (args: z.infer<z.ZodObject<T>>) => Promise<CallToolResult>) {
+  if ((operatorTools.has(name) && !operatorWrites) ||
+      (name === "wiki_checkpoint" && !operatorWrites && !delegatedCheckpoint)) return;
   const readOnlyHint = reads.has(name);
   const annotations = {
     readOnlyHint, destructiveHint: destructive.has(name), idempotentHint: readOnlyHint || name === "wiki_checkpoint" || name === "wiki_milestone_write",
@@ -167,9 +178,20 @@ function tool<T extends z.ZodRawShape>(name: string, description: string, schema
         failure("HOME_UNAVAILABLE", homeError, next);
     }
     try {
+      // Validate protocol arguments before resolution; never echo rejected paths.
+      if (typeof args.source === "string" && /[\\/:]/.test(args.source)) return sourceFailure(args.source);
+      for (const key of name === "wiki_load" || name === "wiki_register_model" ? [] : ["path", "newPath", "pathPrefix"]) {
+        if (typeof args[key] !== "string") continue;
+        try { if (!normalizeRelPath(args[key] as string)) throw new Error(); }
+        catch {
+          // Mapped context keeps its established exact-path error code.
+          return failure(name === "wiki_context" && args.projectId ? "PROJECT_PATH_OUTSIDE" : "INVALID_PATH",
+            "Use a repository-relative path without parent traversal.");
+        }
+      }
       if (scoped.has(name)) {
         if (!args.source && setupError) return failure("SETUP_ERROR", setupError);
-        const scope = args.source ?? configuredPath ?? (engine.sources.length === 1 ? engine.sourceRefs[0].id : undefined);
+        const scope = args.source ?? configuredSource() ?? (engine.sources.length === 1 ? engine.sourceRefs[0].id : undefined);
         if (!scope) return failure("CHOOSE_SOURCE", "Pass the source ID returned by wiki_status.");
         const resolved = resolveLoadedSource(scope);
         if (!resolved) return sourceFailure(scope);
@@ -200,7 +222,7 @@ function tool<T extends z.ZodRawShape>(name: string, description: string, schema
       if (error instanceof CheckpointError) {
         return failure(error.code, error.message, "Check authorization and use wiki_context to review the selected task.");
       }
-      return failure("OPERATION_FAILED", error instanceof Error ? error.message : String(error));
+      return failure("OPERATION_FAILED", "The requested operation failed. Check scope, permissions and local diagnostics.");
     }
   });
 }
@@ -292,9 +314,9 @@ tool(
   },
   async (args) => {
     if (setupError && !args.source) return failure("SETUP_ERROR", setupError);
-    if (!engine.sources.length) return failure("NO_SOURCE", "No project is loaded.", "Call wiki_load with the chosen Markdown directory.");
+    if (!engine.sources.length) return failure("NO_SOURCE", "No project is loaded.", "Ask the local operator to register the chosen repository.");
     if (args.query && args.mode === "semantic" && !engine.semanticEnabled) return semanticOff();
-    const source = args.source ?? configuredPath;
+    const source = args.source ?? configuredSource();
     if (source && !resolveLoadedSource(source)) return sourceFailure(source);
     if (!source && engine.sources.length > 1) return failure("CHOOSE_SOURCE", "Pass one source ID from wiki_status.");
     if (args.projectId !== undefined) {
@@ -573,7 +595,7 @@ tool(
     mode: z.enum(["keyword", "semantic", "hybrid"]).optional()
       .describe("Search mode. Default: hybrid. Use 'keyword' for exact match, 'semantic' for meaning."),
     source: z.string().optional()
-      .describe("Source ID, unique source name, or source path. Restricts retrieval to that source shard."),
+      .describe("Source ID, unique source name. Restricts retrieval to that source shard."),
     pathPrefix: z.string().optional()
       .describe("Source-relative directory or .md file. Requires source; filtering happens before scoring."),
     page: z.number().int().min(1).optional()
@@ -584,7 +606,7 @@ tool(
   async ({ query, mode, source, pathPrefix, page, fullContent }) => {
     if (setupError && !source) return failure("SETUP_ERROR", setupError);
     if (mode === "semantic" && !engine.semanticEnabled) return semanticOff();
-    source ??= configuredPath;
+    source ??= configuredSource();
     if (source !== undefined && !resolveLoadedSource(source)) return sourceFailure(source);
     if (pathPrefix && !source) return failure("CHOOSE_SOURCE", "pathPrefix requires a source ID.");
     const requested = mode ?? "hybrid";
@@ -647,7 +669,7 @@ tool(
       matches: h.matches?.map(m => !fullContent && m.kind === "semantic" && m.excerpt.length > 600
         ? { ...m, excerpt: m.excerpt.slice(0, 600), truncated: true } : m),
     }));
-    const next = !engine.sources.length ? "Call wiki_load with a Markdown directory."
+    const next = !engine.sources.length ? "Ask the local operator to register the chosen repository."
       : refresh.length ? "Outdated excerpts withheld. Check the affected sources, then call wiki_refresh."
       : !hits.length ? "Try fewer terms within the same scope or refresh after external edits."
       : !results.length ? "This page is empty. Retry page 1."
@@ -673,7 +695,7 @@ tool(
     }
     const added = engine.addSource(absolute);
     if (added) await engine.loadSource(absolute, { keywordOnly: true });
-    return response({ added, ...readiness(engine.status(absolute), absolute) });
+    return response({ added, ...readiness(engine.status(absolute), engine.sourceRefs.find(ref => ref.path === absolute)?.id) });
   },
 );
 
@@ -683,7 +705,7 @@ tool(
   { path: z.string().optional() },
   async ({ path }) => {
     if (!path) {
-      return response({ sources: engine.sourceRefs });
+      return response({ sources: engine.sourceRefs.map(({id, name}) => ({id, name})) });
     }
     const target = resolveLoadedSource(path);
     if (!target) return sourceFailure(path);
@@ -696,12 +718,12 @@ tool(
   "wiki_refresh",
   "Required after wiki_load for hybrid/semantic search and after external edits. Update changed files and generate missing vectors when enabled. Check wiki_status for coverage.",
   {
-    source: z.string().trim().min(1).optional().describe("Source ID, unique source name, or path. Defaults to WIKI_SOURCE, otherwise all."),
+    source: z.string().trim().min(1).optional().describe("Source ID, unique source name. Defaults to WIKI_SOURCE, otherwise all."),
     full: z.boolean().optional().describe("Rebuild the entire keyword index, e.g. after changing the tokenizer. Default false."),
     keywordOnly: z.boolean().optional().describe("Refresh local keyword data without generating embedding vectors."),
   },
   async ({ source, full, keywordOnly }) => {
-    source ??= configuredPath;
+    source ??= configuredSource();
     if (source) {
       const resolved = resolveLoadedSource(source);
       if (!resolved) return sourceFailure(source);
@@ -709,7 +731,7 @@ tool(
       return response({ ...readiness(engine.status(resolved.id), resolved.id), changes });
     }
     await engine.load({ full, keywordOnly });
-    return response(readiness(engine.status(), configuredPath));
+    return response(readiness(engine.status(), configuredSource()));
   },
 );
 
@@ -736,12 +758,12 @@ tool(
   "Read a path from wiki_list_files, wiki_search or wiki_context. Use wiki_context for cited lines. Copy reference for a checkpoint or revision as previousRevision before an approved edit.",
   {
     path: z.string().describe("Source-relative path from search results"),
-    source: z.string().optional().describe("Source ID returned by wiki_search, or a unique source name/path"),
+    source: z.string().optional().describe("Source ID returned by wiki_search, or a unique source name"),
   },
   async ({ path, source }) => {
     const result = engine.readEntry(path, source);
     if (!result) return failure("NOT_FOUND", `Entry unavailable: ${path}`, "Check wiki_search results and refresh the source if it moved.");
-    const sourceId = resolveLoadedSource(result.entry.sourceDir)?.id;
+    const sourceId = engine.sourceRefs.find(ref => ref.path === result.entry.sourceDir)?.id;
     const revision = markdownHash(result.content);
     const reference = { sourceId, path: result.entry.relPath, contentHash: revision };
     return response({ sourceId, path: result.entry.relPath, title: result.entry.title, content: result.content, revision, reference });
@@ -752,7 +774,7 @@ tool(
   "wiki_create_entry",
   "With a loaded source and user approval, create a Markdown file only when an existing useful topic cannot be updated. Verify using wiki_read_entry and link from the project entry with approval.",
   {
-    source: z.string().min(1).describe("Loaded source ID, unique source name, or source directory path"),
+    source: z.string().min(1).describe("Loaded source ID, unique source name"),
     path: z.string().min(1).describe("Source-relative Markdown path; .md is added when omitted"),
     title: z.string().optional().describe("Document title"),
     tags: z.array(z.string()).optional().describe("Tags"),
@@ -776,7 +798,7 @@ tool(
     previousRevision: revision,
     path: z.string().min(1).describe("Relative Markdown path of the entry"),
     source: z.string().min(1).optional()
-      .describe("Source ID, unique source name, or source path; omit only when the path is unique"),
+      .describe("Source ID, unique source name; omit only when the path is unique"),
     title: z.string().describe("New title"),
   },
   async ({ path, source, title }) => {
@@ -794,7 +816,7 @@ tool(
     path: z.string().min(1).describe("Current relative Markdown path"),
     newPath: z.string().min(1).describe("New relative Markdown path; .md is added when omitted"),
     source: z.string().min(1).optional()
-      .describe("Source ID, unique source name, or source path; omit only when the path is unique"),
+      .describe("Source ID, unique source name; omit only when the path is unique"),
   },
   async ({ path, newPath, source }) => {
     if (source !== undefined && !resolveLoadedSource(source)) return sourceFailure(source);
@@ -808,7 +830,7 @@ tool(
   "For approved updates, prefer existing topic Markdown. Pass the revision from wiki_read_entry as previousRevision; replace full Markdown including frontmatter. Verify the original and its navigation.",
   {
     previousRevision: revision,
-    source: z.string().min(1).describe("Loaded source ID, unique source name, or source directory path"),
+    source: z.string().min(1).describe("Loaded source ID, unique source name"),
     path: z.string().min(1).describe("Relative Markdown path of the entry"),
     content: z.string().describe("New full content (including frontmatter)"),
   },
@@ -963,7 +985,7 @@ tool(
       const result = await engine.generateEmbeddings(source);
       return response({ generatedChunks: result.embedded, next: "Check coverage with wiki_status." });
     } catch (e: any) {
-      return failure("VECTOR_ERROR", e.message);
+      return failure("VECTOR_ERROR", "Background indexing failed; inspect local diagnostics.");
     }
   },
 );
@@ -1113,9 +1135,9 @@ tool(
 
 tool(
   "wiki_status",
-  "Call this first. If sources=0, call wiki_load. Use discoverProjects=true for a repository project map; select projectId explicitly before opening its entry. Maps guide routing, not permissions. If semantic=OFF, call wiki_enable_semantic only for optional model search. If embeddings < files or coverage is partial, call wiki_refresh. Use checkChanges to check for external edits.",
+  "Call this first. If sources=0, ask the local operator to register a repository. Use discoverProjects=true for a repository project map; select projectId explicitly before opening its entry. Maps guide routing, not permissions. If semantic=OFF, call wiki_enable_semantic only for optional model search. If embeddings < files or coverage is partial, call wiki_refresh. Use checkChanges to check for external edits.",
   {
-    source: z.string().trim().min(1).optional().describe("Select one repository by source ID, unique name or path."),
+    source: z.string().trim().min(1).optional().describe("Select a repository by source ID or unique name."),
     discoverProjects: z.boolean().optional().describe("Return repository-declared project routing metadata for the selected repository. No file bodies or writes."),
     projectId: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}$/).optional().describe("Select one declared project and return its exact entry path; does not select a global session scope or confer authorization."),
     checkChanges: z.boolean().optional().describe("Compare Markdown content hashes to the index without writing. Requires a single selected source. Lists at most 20 paths."),
@@ -1123,11 +1145,11 @@ tool(
   async ({ source, checkChanges, discoverProjects, projectId }) => {
     const selected = source ? resolveLoadedSource(source) : undefined;
     if (source && !selected) return sourceFailure(source);
-    const active = selected ?? (configuredPath ? resolveLoadedSource(configuredPath) : null);
+    const active = selected ?? (configuredSource() ? resolveLoadedSource(configuredSource()!) : null);
     const status = readiness(engine.status(active?.id), active?.id, source ? undefined : setupError);
     const contract = { deployment: "local", capabilities: {
-      sourceSelection: true, serverAssignedAuthor: false, checkpoints: true,
-      fileEditing: true, readDecisions: true, saveDecisions: true, milestones: true,
+      sourceSelection: true, serverAssignedAuthor: false, checkpoints: operatorWrites || delegatedCheckpoint,
+      fileEditing: operatorWrites, readDecisions: true, saveDecisions: operatorWrites, milestones: true, milestoneWriting: operatorWrites,
       repositoryProjects: true, milestoneStorage: "repository", legacyAreaWrite,
       perspectives: process.env.PWIKI_ENABLE_PERSPECTIVES === "1",
     } };
@@ -1147,9 +1169,9 @@ tool(
       selected: "Open the mapped page with repository.nextCall, or use wiki_context(source,projectId) for cited passages. Select exact owned paths explicitly; excludedRoots are nested projects, not access control.",
       choose_project: "Select the intended projectId with wiki_status and the same source. Do not infer it from recency.",
       choose_source: "Select the intended repository source before selecting a project.",
-      unbound: "No host project map for this source. Select an explicit source and path; do not guess the project entry.",
+      unbound: "No declared project map for this source. Select an explicit source and path; do not guess the project entry.",
       unknown_project: "Project ID not registered in this repository. Check wiki_status with discoverProjects=true; do not widen scope.",
-      invalid_map: "The host project map is invalid. Review host configuration; do not infer a replacement entry.",
+      invalid_map: "The project map is invalid. Ask the local operator to review it; do not infer a replacement entry.",
       unavailable: "Mapped directory or entry is unavailable. Review this project; do not infer a replacement entry.",
       needs_refresh: "Refresh this repository and retry the same project selection. Do not infer a replacement entry.",
     }[repository.state]);

@@ -14,7 +14,7 @@ import { startPwikiWebpage } from "../dist/server.js";
 async function setup(t, files = {}) {
   const root = await mkdtemp(join(tmpdir(), "pwiki-crossreview-fs-"));
   const home = join(root, "state"), dir = join(root, "manual");
-  const app = await startPwikiWebpage({ port: 0, basePath: home, backgroundEmbeddings: false });
+  const app = await startPwikiWebpage({ allowSourceManagement: true, allowRepositoryWrites: true, port: 0, basePath: home, backgroundEmbeddings: false });
   t.after(async () => { await app.close(); await rm(root, { recursive: true, force: true }); });
   await mkdir(dir);
   for (const [name, content] of Object.entries(files)) await writeFile(join(dir, name), content);
@@ -106,7 +106,7 @@ test("Web and a real stdio MCP process see one winner for aliases of the same ne
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [fileURLToPath(new URL("../../mcp/dist/index.js", import.meta.url))],
-    env: { WIKI_HOME: home }, stderr: "pipe",
+    env: { PWIKI_TRUSTED_OPERATOR_WRITE:"1", WIKI_HOME: home }, stderr: "pipe",
   });
   transport.stderr.on("data", () => {});
   try {

@@ -33,7 +33,7 @@ async function fixture(t) {
     return {status:resp.status,...await resp.json()};
   }
   async function start() {
-    proc = spawn(process.execPath, [webBin,"--port","0","--base-path",home], {
+    proc = spawn(process.execPath, [webBin,"--port","0","--base-path",home,"--allow-source-management","--trusted-operator-writes"], {
       env:{...process.env,WIKI_HOME:home,WIKI_MODELS_DIR:join(root,"models")},stdio:["ignore","ignore","pipe"] });
     exit = once(proc,"exit");
     url = await new Promise((resolve,reject) => {
@@ -48,7 +48,7 @@ async function fixture(t) {
     }
     client = new Client({name:"independent-milestone-qa",version:"1"});
     const transport = new StdioClientTransport({command:process.execPath,args:[mcpBin],
-      env:{WIKI_HOME:home,WIKI_MODELS_DIR:join(root,"models")},stderr:"pipe"});
+      env:{PWIKI_TRUSTED_OPERATOR_WRITE:"1",WIKI_HOME:home,WIKI_MODELS_DIR:join(root,"models")},stderr:"pipe"});
     transport.stderr.on("data",()=>{}); await client.connect(transport);
   }
   async function tool(name, args) {

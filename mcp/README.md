@@ -2,6 +2,8 @@
 
 Pwiki 为支持 stdio MCP 的客户端提供本地检索、任务交接、项目决策和引用复核。需要 Node.js 22 或更高版本。1.6.0 提供本机里程碑和归档检索；经验视角仍默认关闭。
 
+默认 Agent 连接对仓库只读。用来源 ID 和仓库相对路径。状态不回显宿主磁盘路径；本机管理员可单独执行 `pwiki source-path <source-id>`。登记仓库要由本机管理员执行 `pwiki load <directory>`。正常工具列表不含仓库写入；客户端自报已授权不能打开权限。具体写入、附件和迁移见[仓库操作规范](../docs/repository-content.md)。
+
 ## 安装
 
 ```bash

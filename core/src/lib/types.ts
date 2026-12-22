@@ -218,7 +218,7 @@ export interface EmbeddingData {
 }
 
 /** Wiki 状态快�?*/
-export interface SourceStatus extends SourceRef {
+export interface SourceStatus extends Omit<SourceRef, "path"> {
   available: boolean;
   indexed: boolean;
   files: number;
@@ -230,8 +230,8 @@ export interface SourceStatus extends SourceRef {
 
 export interface WikiStatus {
   sourceStates: SourceStatus[];
-  configPath: string;
   sources: string[];
+  sourcePathHint: string;
   files: number;
   lastScan: string;
   semantic: boolean;

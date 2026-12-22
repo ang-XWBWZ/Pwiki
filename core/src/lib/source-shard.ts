@@ -79,11 +79,13 @@ export function currentDocument(source: SourceRef, entry?: FileEntry) {
 }
 
 export function normalizeRelPath(path: string): string {
-  const normalized = path.replace(/\\/g, "/").replace(/^\.\/+/, "").replace(/^\/+/, "");
+  const candidate = path.replace(/\\/g, "/");
+  if (candidate.startsWith("/") || /[:\x00-\x1f\x7f]/.test(candidate)) throw new Error("Use a repository-relative path.");
+  const normalized = candidate.replace(/^\.\/+/, "");
   if (!normalized || normalized === ".") return "";
   const parts = normalized.split("/").filter((part) => part && part !== ".");
   if (parts.some((part) => part === "..")) {
-    throw new Error(`Path escapes data source: ${path}`);
+    throw new Error("Use a repository-relative path without parent traversal.");
   }
   return parts.join("/");
 }
@@ -100,7 +102,7 @@ export function normalizeMarkdownRelPath(path: string): string {
   if (path.includes("\0")) throw new Error("Path contains an invalid character");
   const candidate = path.replace(/\\/g, "/");
   if (isAbsolute(candidate) || /^[A-Za-z]:\//.test(candidate)) {
-    throw new Error(`Path must be relative to the data source: ${path}`);
+    throw new Error("Use a repository-relative Markdown path.");
   }
   const normalized = normalizeRelPath(path);
   if (!normalized) throw new Error("Markdown path must not be empty");

@@ -65,8 +65,8 @@ export class LocalConsole {
   active = false;
   private readonly milestones: MilestonePanel;
 
-  constructor(private readonly client: PwikiApiClient, beforeOpen: () => void) {
-    this.milestones = new MilestonePanel(byId("milestones"), client);
+  constructor(private readonly client: PwikiApiClient, beforeOpen: () => void, canWrite: () => boolean) {
+    this.milestones = new MilestonePanel(byId("milestones"), client, canWrite);
     this.toggle.addEventListener("click", () => {
       if (this.active) this.close();
       else { beforeOpen(); this.open(); }

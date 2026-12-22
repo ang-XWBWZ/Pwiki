@@ -13,6 +13,7 @@ export interface PwikiWebpageServerOptions extends PwikiApiHttpOptions {
   maxResults?: number;
   maxContentChars?: number;
   allowSourceManagement?: boolean;
+  allowRepositoryWrites?: boolean;
   host?: string;
   port?: number;
   assetRoot?: string;
@@ -34,7 +35,8 @@ export function createPwikiWebpageServer(options: PwikiWebpageServerOptions = {}
     backgroundEmbeddings: options.backgroundEmbeddings ?? true,
     maxResults: options.maxResults,
     maxContentChars: options.maxContentChars,
-    allowSourceManagement: options.allowSourceManagement ?? isLoopback(host),
+    allowSourceManagement: options.allowSourceManagement === true && isLoopback(host),
+    allowRepositoryWrites: options.allowRepositoryWrites === true && isLoopback(host),
   });
   const apiHandler = createPwikiApiHandler(service, { ...options, localConsole: isLoopback(host), localMilestones: isLoopback(host) });
   const assetRoot = resolve(options.assetRoot ?? dirname(fileURLToPath(import.meta.url)));
@@ -145,7 +147,7 @@ function parseArgs(args: string[]): PwikiWebpageServerOptions {
     host,
     port: parsePort(process.env.PWIKI_WEB_PORT ?? "4317"),
     basePath: process.env.WIKI_HOME,
-    allowSourceManagement: isLoopback(host),
+    allowSourceManagement: false,
   };
   let explicitManagement: boolean | undefined;
   for (let index = 0; index < args.length; index++) {
@@ -154,16 +156,17 @@ function parseArgs(args: string[]): PwikiWebpageServerOptions {
     if (arg === "--host" && value) { options.host = value; index++; continue; }
     if (arg === "--port" && value) { options.port = parsePort(value); index++; continue; }
     if (arg === "--base-path" && value) { options.basePath = value; index++; continue; }
+    if (arg === "--trusted-operator-writes") { options.allowRepositoryWrites = true; continue; }
     if (arg === "--allow-source-management") { explicitManagement = true; continue; }
     if (arg === "--no-source-management") { explicitManagement = false; continue; }
     if (arg === "--help" || arg === "-h") {
-      console.error("Usage: pwiki-webpage [--host HOST] [--port PORT] [--base-path DIR] [--allow-source-management]");
+      console.error("Usage: pwiki-webpage [--host HOST] [--port PORT] [--base-path DIR] [--allow-source-management] [--trusted-operator-writes]");
       options.help = true;
       return options;
     }
     throw new Error(`Unknown argument: ${arg}`);
   }
-  options.allowSourceManagement = explicitManagement ?? isLoopback(options.host ?? host);
+  options.allowSourceManagement = explicitManagement === true && isLoopback(options.host ?? host);
   return options;
 }
 

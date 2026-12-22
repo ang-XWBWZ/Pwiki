@@ -27,3 +27,5 @@ pwiki status --check "$src" --json
 用户同意导入所选目录后用 `pwiki load "$dir"`，再查状态，关键词已可用。获准更新索引时用 `pwiki refresh "$src"`，然后重查。首次启用语义或混合搜索还需先经授权执行 `pwiki setup`，再刷新对应源。
 
 用户授权保存新正文或决策时，用 `pwiki create "$src" "$relPath" --title "$title" --content "$markdown"`（先看本机 help）；已有正文用同一仓库的受控编辑器或版本化 MCP 更新，不能写到 home 代存。图片和附件放入确认允许保存原件的目标仓库目录，正文使用相对链接。写后用同一 source 回读并检查链接。
+
+只用仓库 ID 和相对路径读取、定位或提交改稿。确需排障由本机操作者执行 `pwiki source-path <来源ID>`；返回的物理路径不能作为知识操作参数。二进制附件用 `pwiki attach --source <来源ID> <相对路径>` 从 stdin 预览，批准后用相同输入和 `--apply <预览码>` 保存，不覆盖原件。

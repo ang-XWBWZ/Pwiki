@@ -18,7 +18,7 @@ for (const [method, path, data] of [
 ]) {
   test(method + " " + path + " rejects a stale base; a reviewed current base succeeds", async t => {
     const root = await mkdtemp(join(tmpdir(), "pwiki-cross-mutation-"));
-    const app = await startPwikiWebpage({ port: 0, basePath: join(root, "state"), backgroundEmbeddings: false });
+    const app = await startPwikiWebpage({ allowSourceManagement: true, allowRepositoryWrites: true, port: 0, basePath: join(root, "state"), backgroundEmbeddings: false });
     t.after(async () => { await app.close(); await rm(root, { recursive: true, force: true }); });
     const dir = join(root, "project");
     const file = join(dir, "rules.md");
@@ -63,7 +63,7 @@ for (const [method, path, data] of [
 test("Web and real stdio MCP compete on one base without a lost write", async t => {
   const root = await mkdtemp(join(tmpdir(), "pwiki-cross-protocol-"));
   const home = join(root, "state");
-  const app = await startPwikiWebpage({ port: 0, basePath: home, backgroundEmbeddings: false });
+  const app = await startPwikiWebpage({ allowSourceManagement: true, allowRepositoryWrites: true, port: 0, basePath: home, backgroundEmbeddings: false });
   t.after(async () => { await app.close(); await rm(root, { recursive: true, force: true }); });
   const dir = join(root, "project");
   const file = join(dir, "rules.md");
@@ -77,7 +77,7 @@ test("Web and real stdio MCP compete on one base without a lost write", async t 
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [fileURLToPath(new URL("../../mcp/dist/index.js", import.meta.url))],
-    env: { WIKI_HOME: home },
+    env: { PWIKI_TRUSTED_OPERATOR_WRITE:"1", WIKI_HOME: home },
     stderr: "pipe",
   });
   transport.stderr.on("data", () => {});

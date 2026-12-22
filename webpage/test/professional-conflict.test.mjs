@@ -24,7 +24,7 @@ const historicalDecision = "Use 412 as the stale-edit signal; retain the work-in
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), "pwiki-professional-conflict-"));
-  const app = await startPwikiWebpage({ port: 0, basePath: join(root, "state"), backgroundEmbeddings: false });
+  const app = await startPwikiWebpage({ allowSourceManagement: true, allowRepositoryWrites: true, port: 0, basePath: join(root, "state"), backgroundEmbeddings: false });
   t.after(async () => { await app.close(); await rm(root, { recursive: true, force: true }); });
   const engine = app.service.engine;
   const base = "http://127.0.0.1:" + app.server.address().port;

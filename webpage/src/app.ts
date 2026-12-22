@@ -303,12 +303,14 @@ let createDialogRevision = 0;
 let pendingCreateDialog: number | undefined;
 let deferredInstallPrompt: InstallPromptEvent | undefined;
 let activeSidebarResize: { kind: SidebarResizeKind; startX: number; startWidth: number } | undefined;
+let repositoryWritable = false;
+let sourcesManageable = false;
 const localConsole = new LocalConsole(client, () => {
   closeSourcePopover();
   closeWindowManager();
   closeSettings();
   elements.fileSidebar.classList.remove("mobile-open");
-});
+}, () => repositoryWritable);
 
 async function boot(): Promise<void> {
   loadLayoutPreferences();
@@ -523,6 +525,9 @@ async function loadStatus(): Promise<void> {
     return;
   }
   state.status = response.value;
+  repositoryWritable = response.value.repositoryWrites === true;
+  sourcesManageable = response.value.sourceManagement === true;
+  renderDocumentActions();
   setConnectionState(true, "已连接");
   elements.fileCount.textContent = String(response.value.files);
   elements.indexState.textContent = response.value.semantic ? "语义就绪" : "关键词可用";
@@ -1173,6 +1178,7 @@ function setCreateDialogPending(pending: boolean): void {
 }
 
 function openCreateDialog(): void {
+  if (!repositoryWritable) return;
   if (elements.entryDialog.open) return;
   if (!state.selectedSource) {
     notify("请先加载一个 Markdown 知识库目录。", true);
@@ -1236,6 +1242,7 @@ async function createEntry(): Promise<void> {
 }
 
 function openSourceDialog(): void {
+  if (!sourcesManageable) return;
   elements.sourceForm.reset();
   elements.sourceDialog.showModal();
   window.setTimeout(() => elements.sourcePath.focus(), 0);
@@ -1664,6 +1671,7 @@ function renderSettings(): void {
 }
 
 function setViewMode(mode: ViewMode): void {
+  if (mode !== "preview" && !repositoryWritable) return;
   if (mode !== "preview" && !state.entry) {
     notify("请先打开一篇 Markdown 文件。", true);
     return;
@@ -1713,6 +1721,7 @@ function notifyEntryManagementFailure(error: { code: string; message: string }):
 }
 
 async function saveEntry(): Promise<void> {
+  if (!repositoryWritable) return;
   const entry = state.entry;
   if (!entry || !hasEntrySource(entry) || pendingEntryManagement || pendingEntrySaves.has(entry)) return;
   if (entry.truncated || !entry.contentHash) {
@@ -1990,10 +1999,13 @@ function renderBreadcrumb(): void {
 }
 
 function renderDocumentActions(): void {
+  for (const button of [elements.newNoteButton, elements.emptyNewButton, elements.liveModeButton,
+    elements.sourceModeButton, elements.documentMoreButton]) button.classList.toggle("hidden", !repositoryWritable);
+  for (const button of [elements.emptySourceButton, elements.loadSourceButton]) button.classList.toggle("hidden", !sourcesManageable);
   elements.previewModeButton.classList.toggle("active", state.viewMode === "preview");
   elements.liveModeButton.classList.toggle("active", state.viewMode === "live");
   elements.sourceModeButton.classList.toggle("active", state.viewMode === "source");
-  elements.saveEntryButton.classList.toggle("hidden", !state.entry || (!state.dirty && state.viewMode === "preview"));
+  elements.saveEntryButton.classList.toggle("hidden", !repositoryWritable || !state.entry || (!state.dirty && state.viewMode === "preview"));
 }
 
 function renderEntryView(): void {
@@ -2045,7 +2057,7 @@ function renderOutline(): void {
 function renderDetails(): void {
   const entry = state.entry;
   const source = state.selectedSource;
-  if (!entry || !source || !state.detailsOpen) {
+  if (!repositoryWritable || !entry || !source || !state.detailsOpen) {
     elements.detailsCard.classList.add("hidden");
     if (!entry || !source) elements.detailsCard.innerHTML = "";
     return;

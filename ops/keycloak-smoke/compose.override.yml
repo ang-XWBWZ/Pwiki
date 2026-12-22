@@ -1,5 +1,14 @@
 # Disposable local integration only; never use this realm or development database in production.
 services:
+  # Disposable synthetic sources only. Production compose stays read-only.
+  pwiki:
+    volumes:
+      - type: bind
+        source: ${PWIKI_SOURCE_DIR:?Smoke only}
+        target: /srv/pwiki/sources
+        read_only: false
+        bind:
+          create_host_path: false
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.3
     pull_policy: never

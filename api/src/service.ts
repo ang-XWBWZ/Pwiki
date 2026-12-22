@@ -5,7 +5,7 @@ import {
   MilestoneError,
   milestoneOperation,
   markdownHash,
-  normalizeMarkdownRelPath,
+  normalizeMarkdownRelPath, normalizeRelPath,
   setRerankerConfig,
   verifySearchPage,
   withWorkspaceWrite,
@@ -50,6 +50,7 @@ export type ApiServiceErrorCode =
   | "INVALID_PATH"
   | "SOURCE_NOT_FOUND"
   | "SOURCE_EXISTS"
+  | "REPOSITORY_READ_ONLY"
   | "SOURCE_MANAGEMENT_DISABLED"
   | "KNOWLEDGE_AREA_MANAGEMENT_DISABLED"
   | "KNOWLEDGE_AREA_NOT_FOUND"
@@ -81,6 +82,7 @@ export interface PwikiApiServiceOptions {
   maxResults?: number;
   maxContentChars?: number;
   allowSourceManagement?: boolean;
+  allowRepositoryWrites?: boolean;
   allowKnowledgeAreaManagement?: boolean;
   maxKnowledgeAreaChars?: number;
   engine?: WikiEngine;
@@ -93,6 +95,7 @@ export interface PwikiApiServiceOptions {
 export class PwikiApiService {
   readonly engine: WikiEngine;
   readonly allowSourceManagement: boolean;
+  readonly allowRepositoryWrites: boolean;
   readonly allowKnowledgeAreaManagement: boolean;
   private readonly maxResults: number;
   private readonly maxContentChars: number;
@@ -105,6 +108,7 @@ export class PwikiApiService {
       backgroundEmbeddings: options.backgroundEmbeddings ?? true,
     });
     this.allowSourceManagement = options.allowSourceManagement ?? false;
+    this.allowRepositoryWrites = options.allowRepositoryWrites === true;
     this.allowKnowledgeAreaManagement = options.allowKnowledgeAreaManagement ?? false;
     this.maxResults = clampInteger(options.maxResults ?? 50, 1, 200, "maxResults");
     this.maxContentChars = clampInteger(options.maxContentChars ?? 100_000, 1, 2_000_000, "maxContentChars");
@@ -113,7 +117,7 @@ export class PwikiApiService {
 
   status(): ApiStatus {
     const status = this.engine.status();
-    return toApiStatus(status);
+    return {...toApiStatus(status), repositoryWrites: this.allowRepositoryWrites, sourceManagement: this.allowSourceManagement};
   }
 
   listSources(): ApiSource[] {
@@ -126,6 +130,7 @@ export class PwikiApiService {
 
   /** Shares the milestone transaction and view rules with the local stdio MCP. */
   async milestone(input: Record<string, unknown>): Promise<unknown> {
+    if (input.op === "save" || input.op === "close") this.assertRepositoryWrite();
     try {
       const run = () => milestoneOperation(this.engine, input);
       return input.op === "save" || input.op === "close" ? await withWorkspaceWrite(run) : run();
@@ -385,6 +390,7 @@ export class PwikiApiService {
   }
 
   async createEntry(request: CreateEntryRequest): Promise<ApiEntry> {
+    this.assertRepositoryWrite();
     this.assertSourceManagement();
     const source = this.requireSource(request?.source);
     const relPath = requiredMarkdownPath(request?.relPath, "relPath");
@@ -409,6 +415,7 @@ export class PwikiApiService {
   }
 
   async modifyEntry(request: ModifyEntryRequest): Promise<ApiEntry> {
+    this.assertRepositoryWrite();
     this.assertSourceManagement();
     const source = this.requireSource(request?.source);
     const relPath = requiredMarkdownPath(request?.relPath, "relPath");
@@ -424,6 +431,7 @@ export class PwikiApiService {
   }
 
   async renameEntry(request: RenameEntryRequest): Promise<ApiEntry> {
+    this.assertRepositoryWrite();
     this.assertSourceManagement();
     const source = this.requireSource(request?.source);
     const relPath = requiredMarkdownPath(request?.relPath, "relPath");
@@ -439,6 +447,7 @@ export class PwikiApiService {
   }
 
   async moveEntry(request: MoveEntryRequest): Promise<ApiEntry> {
+    this.assertRepositoryWrite();
     this.assertSourceManagement();
     const source = this.requireSource(request?.source);
     const relPath = requiredMarkdownPath(request?.relPath, "relPath");
@@ -458,6 +467,7 @@ export class PwikiApiService {
   }
 
   async deleteEntry(request: DeleteEntryRequest): Promise<DeleteEntryResult> {
+    this.assertRepositoryWrite();
     this.assertSourceManagement();
     const source = this.requireSource(request?.source);
     const relPath = requiredMarkdownPath(request?.relPath, "relPath");
@@ -533,6 +543,7 @@ export class PwikiApiService {
       currentModelId: status.model,
       llm: this.engine.llmInfo,
       sourceManagement: this.allowSourceManagement,
+      repositoryWrites: this.allowRepositoryWrites,
       knowledgeAreaManagement: this.allowKnowledgeAreaManagement,
     };
   }
@@ -579,6 +590,11 @@ export class PwikiApiService {
     await this.engine.dispose();
   }
 
+  private assertRepositoryWrite() {
+    if (!this.allowRepositoryWrites) throw new PwikiApiError("REPOSITORY_READ_ONLY",
+      "This server is read-only. Ask the local operator to approve and apply the change.", 403);
+  }
+
   private assertSourceManagement(): void {
     if (!this.allowSourceManagement) {
       throw new PwikiApiError(
@@ -614,7 +630,7 @@ export class PwikiApiService {
   }
 }
 
-function toApiStatus(status: WikiStatus): ApiStatus {
+function toApiStatus(status: WikiStatus): Omit<ApiStatus, "repositoryWrites" | "sourceManagement"> {
   return {
     sources: status.sources.length,
     files: status.files,
@@ -627,6 +643,7 @@ function toApiStatus(status: WikiStatus): ApiStatus {
     compiled: status.compiled,
     backgroundVectors: status.backgroundVectors,
     reranker: status.reranker,
+    sourcePathHint: status.sourcePathHint,
   };
 }
 
@@ -742,12 +759,8 @@ function requiredMarkdownPath(value: unknown, field: string): string {
 }
 
 function normalizeRelativePath(value: string, field: string): string {
-  if (value.includes("\0")) throw new PwikiApiError("INVALID_PATH", `${field} contains an invalid character`);
-  const normalized = value.replace(/\\/g, "/");
-  if (normalized.startsWith("/") || normalized.split("/").some((part) => part === "..")) {
-    throw new PwikiApiError("INVALID_PATH", `${field} must stay inside the source`);
-  }
-  return normalized.split("/").filter((part) => part && part !== ".").join("/");
+  try { return normalizeRelPath(value); }
+  catch { throw new PwikiApiError("INVALID_PATH", `${field} must be repository-relative and stay inside the source`); }
 }
 
 function positiveInteger(value: unknown, field: string): number {
@@ -764,6 +777,7 @@ function clampInteger(value: number, min: number, max: number, field: string): n
 
 function statusForCode(code: ApiServiceErrorCode): number {
   switch (code) {
+    case "REPOSITORY_READ_ONLY":
     case "SOURCE_MANAGEMENT_DISABLED": return 403;
     case "KNOWLEDGE_AREA_MANAGEMENT_DISABLED": return 403;
     case "MODEL_NOT_FOUND": return 404;

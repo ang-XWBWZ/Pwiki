@@ -43,17 +43,17 @@ export async function prepareSource(engine: WikiEngine, path?: string) {
 }
 
 export function readiness(status: WikiStatus, selected?: string, setupError?: string) {
-  const { sourceStates: sources, files, semantic, model, embeddings, backgroundVectors, reranker, compiled, lastScan } = status;
-  const source = selected ? sources.find(s => s.id === selected || s.path === selected) :
+  const { sourceStates: sources, files, semantic, model, embeddings, backgroundVectors, reranker, compiled, lastScan, sourcePathHint } = status;
+  const source = selected ? sources.find(s => s.id === selected) :
     sources.length === 1 ? sources[0] : undefined;
   const overview = {
-    sources, files, semantic, model, embeddings, compiled, lastScan, backgroundVectors,
+    sources, files, semantic, model, embeddings, compiled, lastScan, backgroundVectors, sourcePathHint,
     reranker: { enabled: reranker.enabled, loaded: reranker.loaded, lastError: reranker.lastError },
     sourceId: source?.id,
   };
   if (setupError) return { ...overview, state: "setup_error", next: setupError };
   if (!sources.length) return { ...overview, state: "empty",
-    next: "Call wiki_load with a user-selected Markdown repository. Keyword search needs no download or API key." };
+    next: "Have the local operator register this repository with pwiki load <directory>. Keyword search needs no download or API key." };
   if (!source) return { ...overview, state: "choose_source",
     next: "Select a repository source ID. Use wiki_status(discoverProjects=true) for declared project entries or wiki_context for explicit source lookup." };
   if (!source.available) return { ...overview, state: "unavailable",

@@ -1,4 +1,13 @@
 services:
+  # Disposable synthetic sources only. Production compose stays read-only.
+  pwiki:
+    volumes:
+      - type: bind
+        source: ${PWIKI_SOURCE_DIR:?Smoke only}
+        target: /srv/pwiki/sources
+        read_only: false
+        bind:
+          create_host_path: false
   idp:
     image: ${PWIKI_IMAGE:-pwiki-mcp:local}
     pull_policy: never

@@ -6,6 +6,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { sourceRefForPath } from "@llangtop/pwiki-core";
 
 const ok = value => ({ structuredContent: value, content: [{ type: "text", text: JSON.stringify(value) }] });
 const fail = code => ({ ...ok({ code }), isError: true });
@@ -14,7 +15,7 @@ const remoteCodes = new Set([
   "NOT_FOUND", "STALE_REFERENCE", "TASK_NOT_FOUND", "WRITE_BUSY",
 ]);
 
-export async function openProject({ dataDir, sourcePath, backend }) {
+export async function openProject({ dataDir, sourcePath, backend, allowLegacyCheckpointWrite = false }) {
   await mkdir(dataDir, { recursive: true, mode: 0o700 });
   const [home, source] = await Promise.all([realpath(dataDir), realpath(sourcePath)]);
   const client = new Client({ name: "pwiki-remote-gateway", version: "0.1.0" });
@@ -28,17 +29,19 @@ export async function openProject({ dataDir, sourcePath, backend }) {
       env: {
         HOME: home, WIKI_HOME: home, WIKI_SOURCE: source,
         WIKI_MODELS_DIR: join(home, "models"), CUDA_VISIBLE_DEVICES: "",
+        PWIKI_TRUSTED_OPERATOR_WRITE: "0",
+        PWIKI_TRUSTED_CHECKPOINT_WRITE: allowLegacyCheckpointWrite ? "1" : "0",
       },
     }));
     const status = (await request("wiki_status", {})).structuredContent;
-    const binding = status?.sources?.find(entry => entry.path === source);
+    const binding = status?.sources?.find(entry => entry.id === sourceRefForPath(source).id);
     if (!binding?.id || status?.sources?.length !== 1 || status.sourceId !== binding.id ||
         !["keyword", "empty_source", "hybrid", "partial"].includes(status.state)) {
       throw new Error("Project must have exactly one ready, configured source.");
     }
     let refreshState = { state: "ready", checkedAt: new Date().toISOString() };
     return {
-      sourceId: binding.id,
+      sourceId: binding.id, allowLegacyCheckpointWrite,
       get refreshState() { return refreshState; },
       async refresh() {
         try {
@@ -76,15 +79,16 @@ const budget = z.number().int().min(100).max(24000).optional();
 const statuses = ["active", "blocked", "paused", "pending", "completed", "cancelled", "retracted"];
 
 export function toolsFor(project, identity) {
+  const canWrite = identity.canWrite === true && project.allowLegacyCheckpointWrite === true;
   const server = new McpServer({ name: "pwiki-remote", version: "0.1.0" });
   const register = (name, description, shape, run, readOnlyHint = true) =>
     server.registerTool(name, { description, inputSchema: z.object(shape).strict(), annotations: { readOnlyHint } },
       args => Promise.resolve().then(() => run(args)).catch(() => fail("PROJECT_OPERATION_FAILED")));
   register("wiki_status", "Check this assigned project; then call wiki_context.", {}, () =>
     ok({ deployment: "remote", capabilities: {
-      sourceSelection: false, serverAssignedAuthor: true, checkpoints: identity.canWrite === true,
+      sourceSelection: false, serverAssignedAuthor: true, checkpoints: canWrite,
       fileEditing: false, readDecisions: true, saveDecisions: false, perspectives: false,
-    }, projectId: identity.projectId, sourceId: project.sourceId, canWrite: identity.canWrite === true, indexRefresh: project.refreshState }));
+    }, projectId: identity.projectId, sourceId: project.sourceId, canWrite, indexRefresh: project.refreshState }));
   register("wiki_context", "After wiki_status, search keywords or find tasks. Use taskId to resume one task.",
     { query: text(200).optional(), taskId: id.optional(), taskOffset: offset, includeClosed: z.boolean().optional(),
       projectOnly: z.boolean().optional().describe("Skip task candidates when reading project decisions."),
@@ -97,7 +101,7 @@ export function toolsFor(project, identity) {
   register("wiki_minutes", "After choosing a task, read its history; use wiki_context for current progress.",
     { taskId: id, offset, limit: count(10), budget }, args => project.run("wiki_minutes", args));
 
-  if (identity.canWrite === true) {
+  if (canWrite) {
     register("wiki_checkpoint", "Only with explicit user authorization, append progress; verify via wiki_context.",
       { taskId: id, id, previousId: id.optional(), authorization: z.literal("user"),
         title: text(100), status: z.enum(statuses).optional(),

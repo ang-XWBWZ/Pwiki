@@ -15,7 +15,7 @@ test("default write discovery routes deliverables to the repository, not home ar
   const temp = await mkdtemp(join(tmpdir(), "pwiki-repo-surface-"));
   const home = join(temp,"index"), repo = join(temp,"repo");
   await mkdir(repo); await writeFile(join(repo,"README.md"),"# Project\n");
-  const env = {...process.env,WIKI_HOME:home,WIKI_SOURCE:repo,PWIKI_ENABLE_LEGACY_AREA_WRITE:"0"};
+  const env = {...process.env,WIKI_HOME:home,WIKI_SOURCE:repo,PWIKI_TRUSTED_OPERATOR_WRITE:"1",PWIKI_ENABLE_LEGACY_AREA_WRITE:"0"};
   const client = new Client({name:"repo-write-test",version:"1.0"});
   t.after(async()=> {await client.close();await rm(temp,{recursive:true,force:true});});
   const transport = new StdioClientTransport({command:process.execPath,args:[mcp],env});

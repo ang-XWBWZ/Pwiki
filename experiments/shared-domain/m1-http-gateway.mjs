@@ -12,6 +12,8 @@ const { McpServer } = require("@modelcontextprotocol/sdk/server/mcp.js");
 const { StreamableHTTPServerTransport } = require("@modelcontextprotocol/sdk/server/streamableHttp.js");
 const { z } = require("zod");
 
+import { sourceRefForPath } from "@llangtop/pwiki-core";
+
 const ok = value => ({ structuredContent: value, content: [{ type: "text", text: JSON.stringify(value) }] });
 const fail = code => ({ ...ok({ code }), isError: true });
 const remoteCodes = new Set([
@@ -32,11 +34,11 @@ export async function openProject({ dataDir, sourcePath, backend }) {
       stderr: "ignore",
       env: {
         HOME: home, WIKI_HOME: home, WIKI_SOURCE: source,
-        WIKI_MODELS_DIR: join(home, "models"), CUDA_VISIBLE_DEVICES: "",
+        WIKI_MODELS_DIR: join(home, "models"), CUDA_VISIBLE_DEVICES: "", PWIKI_TRUSTED_CHECKPOINT_WRITE: "1",
       },
     }));
     const status = (await request("wiki_status", {})).structuredContent;
-    const binding = status?.sources?.find(entry => entry.path === source);
+    const binding = status?.sources?.find(entry => entry.id === sourceRefForPath(source).id);
     if (!binding?.id || status?.sourceId !== binding.id || status.state === "setup_error") {
       throw new Error("Project fixture could not resolve its configured source.");
     }

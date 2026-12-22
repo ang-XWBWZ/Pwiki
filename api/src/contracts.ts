@@ -200,6 +200,9 @@ export interface DeleteEntryResult {
 }
 
 export interface ApiStatus {
+  sourcePathHint: string;
+  repositoryWrites: boolean;
+  sourceManagement: boolean;
   sources: number;
   files: number;
   lastScan: string;
@@ -278,6 +281,7 @@ export interface ApiSettings {
   currentModelId: string;
   llm: ApiLlmService;
   sourceManagement: boolean;
+  repositoryWrites: boolean;
   knowledgeAreaManagement: boolean;
 }
 

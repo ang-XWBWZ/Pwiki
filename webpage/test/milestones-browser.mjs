@@ -9,7 +9,7 @@ import { startPwikiWebpage } from "../dist/server.js";
 const pw = process.env.PWIKI_PLAYWRIGHT_MODULE;
 const { chromium } = await import(pw ? pathToFileURL(pw).href : "playwright");
 const root = await mkdtemp(join(tmpdir(),"pwiki-ms-browser-")), home=join(root,"db");
-const app=await startPwikiWebpage({port:0,basePath:home,backgroundEmbeddings:false});
+const app=await startPwikiWebpage({ allowSourceManagement: true, allowRepositoryWrites: true,port:0,basePath:home,backgroundEmbeddings:false});
 const base="http://127.0.0.1:"+app.server.address().port, ids=[];
 let browser;
 const marker="Historic record OPAQUEMARBLE", edited="New draft preserved OPAQUEMARBLE", title="合作交接 JANYS";

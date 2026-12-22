@@ -105,7 +105,7 @@ export class MilestonePanel {
   private pendingWrite?: { key: string; id: string };
   private lastRead?: RecordView;
 
-  constructor(private readonly host: HTMLElement, private readonly client: PwikiApiClient) {
+  constructor(private readonly host: HTMLElement, private readonly client: PwikiApiClient, private readonly canWrite: () => boolean) {
     window.addEventListener("beforeunload", e => { if (this.dirty || this.saving) { e.preventDefault(); e.returnValue = ""; } });
   }
   get editing(): boolean { return this.dirty || this.saving; }
@@ -133,7 +133,8 @@ export class MilestonePanel {
     const top = el("header",undefined,"ms-top");
     const heading = el("div"); heading.append(el("span","项目工作台","console-kicker"), el("h2","里程碑"));
     const add = button("ms-new","新建里程碑", () => { if (!this.canLeave()) return; if (this.view!=="current") this.showView("current"); this.editor(); });
-    top.append(heading,add);
+    top.append(heading);
+    if (this.canWrite()) top.append(add);
     const nav = el("div",undefined,"ms-nav"); nav.setAttribute("aria-label","里程碑视图");
     for (const [k,t] of [["current","继续工作"],["history","归档时间线"]] as const) {
       const b=button("ms-"+k,t,()=>{if(k!==this.view && this.canLeave()) this.showView(k);},"ms-tab");
@@ -171,7 +172,7 @@ export class MilestonePanel {
   }
 
   private placeholder(): void {
-    this.detail.replaceChildren(el("p",this.view==="history" ? "选择要调阅的里程碑；历史不会自动载入。" : "选择一项继续工作，或新建里程碑。","ms-blank"));
+    this.detail.replaceChildren(el("p",this.view==="history" ? "选择要调阅的里程碑；历史不会自动载入。" : this.canWrite() ? "选择一项继续工作，或新建里程碑。" : "选择一项查看。本机工作台为只读。","ms-blank"));
   }
   private scope(): void {
     let text=this.pickedScope ? "检索范围：所选 "+this.selected.size+" 个里程碑" : this.view==="history" ? "先勾选要检索的归档，不会自动扩大范围。" : "检索范围：当前项目的未关闭里程碑";
@@ -263,7 +264,7 @@ export class MilestonePanel {
     }
     this.detail.append(el("h4","工作项与依据"),items);
     if(!r.items?.length)items.append(el("li","尚无工作项。","console-hint"));
-    if(historical)return;
+    if(historical || !this.canWrite())return;
     const actions=el("div",undefined,"ms-actions");actions.append(button("ms-edit","编辑记录",()=>void this.readDraft(r)));
     const closeBox=el("div",undefined,"ms-close-box");
     closeBox.append(el("h4","关闭并归档"));

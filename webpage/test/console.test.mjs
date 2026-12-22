@@ -9,7 +9,7 @@ import { startPwikiWebpage } from "../dist/server.js";
 
 test("local console isolates projects and never serves stale evidence as current", async t => {
   const root = await mkdtemp(join(tmpdir(), "pwiki-console-test-"));
-  const app = await startPwikiWebpage({ port: 0, basePath: join(root, "state"), backgroundEmbeddings: false, corsOrigin: "*" });
+  const app = await startPwikiWebpage({ allowSourceManagement: true, allowRepositoryWrites: true, port: 0, basePath: join(root, "state"), backgroundEmbeddings: false, corsOrigin: "*" });
   t.after(async () => { await app.close(); await rm(root, { recursive: true, force: true }); });
   const engine = app.service.engine;
   const port = app.server.address().port;

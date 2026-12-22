@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -23,7 +23,7 @@ test("L1 HTTP milestones are explicit loopback workbench JSON operations, not st
   try {
     await mkdir(source);
     await writeFile(join(source, "fixture.md"), "# Boundary test\n");
-    const web = await startPwikiWebpage(options);
+    const web = await startPwikiWebpage({ ...options, allowSourceManagement:true, allowRepositoryWrites:true });
     apps.push(web);
     const created = await post(web, "sources", { path: source });
     assert.equal(created.status, 200);
@@ -75,10 +75,11 @@ test("L1 HTTP milestones are explicit loopback workbench JSON operations, not st
 });
 
 test("L1 authenticated remote MCP reader and writer tool sets do not expose local milestones", async () => {
-  for (const canWrite of [false, true]) {
+  for (const [canWrite, allowLegacyCheckpointWrite] of [[false,false],[true,false],[false,true],[true,true]]) {
     let backendCalls = 0;
     const project = {
       sourceId: "synthetic-source",
+      allowLegacyCheckpointWrite,
       run: async () => {
         backendCalls++;
         throw new Error("Unexpected backend invocation");
@@ -92,7 +93,7 @@ test("L1 authenticated remote MCP reader and writer tool sets do not expose loca
       await client.connect(clientTransport);
       const names = (await client.listTools()).tools.map(tool => tool.name);
       assert(names.includes("wiki_context"));
-      assert.equal(names.includes("wiki_checkpoint"), canWrite);
+      assert.equal(names.includes("wiki_checkpoint"), canWrite && allowLegacyCheckpointWrite);
       for (const name of ["wiki_milestone", "wiki_milestone_write"]) {
         assert(!names.includes(name), `Unexpected remote discovery of ${name}`);
         const result = await client.callTool({ name, arguments: { op: "list", sourceId: project.sourceId } });
@@ -104,4 +105,37 @@ test("L1 authenticated remote MCP reader and writer tool sets do not expose loca
       await server.close();
     }
   }
+});
+
+test("ordinary Web and HTTP status hide physical roots and repository writes are disabled", async () => {
+  const root=await mkdtemp(join(tmpdir(),"pwiki-ordinary-web-"));
+  const source=join(root,"separate-repo"), home=join(root,"private-state");
+  await mkdir(source);
+  const doc=join(source,"fixture.md");
+  await writeFile(doc,"# Original\n");
+  const web=await startPwikiWebpage({host:"127.0.0.1",port:0,basePath:home});
+  try {
+    assert.equal(web.service.engine.addSource(source),true);
+    await web.service.engine.loadSource(source,{keywordOnly:true});
+    const id=web.service.engine.sourceRefs[0].id;
+    const base=`http://127.0.0.1:${web.server.address().port}/api/v1/`;
+    const status=await (await fetch(base+"status")).text();
+    assert(!status.includes(root));
+    const value=JSON.parse(status).value;
+    assert.equal(value.repositoryWrites,false);
+    assert.match(value.sourcePathHint,/pwiki source-path/);
+    const mkdirRequest=await fetch(base+"sources",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:source})});
+    assert.equal(mkdirRequest.status,403);
+    const invalidRead=await fetch(base+"entry?"+new URLSearchParams({source:id,path:doc}));
+    assert.equal(invalidRead.status,400);
+    assert(!(await invalidRead.text()).includes(root));
+    const denied=await fetch(base+"milestones",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({op:"save",sourceId:id,id:"no",title:"No",expectedVersion:0,requestId:"try",items:[]})});
+    assert.equal(denied.status,403);
+    assert.equal((await denied.json()).error.code,"REPOSITORY_READ_ONLY");
+    const edit=await fetch(base+"entry",{method:"PUT",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({source:id,relPath:"fixture.md",content:"not approved",previousRevision:"0".repeat(64)})});
+    assert.equal(edit.status,403);
+    assert.equal(await readFile(doc,"utf8"),"# Original\n");
+  } finally { await web.close(); await rm(root,{recursive:true,force:true}); }
 });

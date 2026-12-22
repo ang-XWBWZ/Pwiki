@@ -4,7 +4,7 @@
 // CLI / MCP / 库用户均通过此类交互。
 
 import { resolve, join, dirname, basename } from "node:path";
-import { existsSync, lstatSync, mkdirSync, writeFileSync, readFileSync, renameSync, statSync, unlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, realpathSync, writeFileSync, readFileSync, renameSync, statSync, unlinkSync } from "node:fs";
 import { initWikiConfig, setWikiHome, wikiHome, configFile } from "./config.js";
 import * as cfg from "./lib/store-config.js";
 import * as idx from "./lib/store-index.js";
@@ -108,6 +108,7 @@ type VectorMaintenanceTask =
 // currentDocument accepts canonical source paths only; don't create or move entries
 // through directory aliases that could never be safely read back.
 function entryDestination(root: string, normalized: string): string {
+  if (!lstatSync(root).isDirectory() || realpathSync(root) !== root) throw new Error("Use a physical repository root.");
   const target = resolveWithinSource(root, normalized);
   let parent = root;
   for (const part of normalized.split("/").slice(0, -1)) {
@@ -117,6 +118,10 @@ function entryDestination(root: string, normalized: string): string {
     if (!stat.isDirectory()) throw new Error("Entry parent must be a directory, not a file or link");
   }
   return target;
+}
+
+function withoutNativeError<T extends {lastError?: string}>(status: T, message: string): T {
+  return status.lastError ? {...status, lastError: message} : status;
 }
 
 export class WikiEngine {
@@ -401,10 +406,12 @@ export class WikiEngine {
     pathOrRelPath: string,
     sourceSelector?: string,
   ): { entry: FileEntry; content: string } | null {
+    let relPath: string;
+    try { relPath = normalizeRelPath(pathOrRelPath); } catch { return null; }
+    if (!relPath) return null;
     if (sourceSelector) {
       const source = resolveSourceRef(sourceSelector);
       if (!source) return null;
-      const relPath = normalizeRelPath(pathOrRelPath);
       const entry = readSourceIndex(source.id)[relPath];
       if (!entry || !pathMatchesPrefix(entry.relPath, relPath)) return null;
 
@@ -412,13 +419,13 @@ export class WikiEngine {
       return doc ? { entry, content: doc.text } : null;
     }
 
-    // Try as relPath first, then as absolute path
-    let entry = idx.getEntry(pathOrRelPath);
+    // Legacy global lookup only accepts relative paths.
+    let entry = idx.getEntry(relPath);
     if (!entry) {
       // Try matching by basename across all sources
       const all = idx.getIndex();
       for (const [key, e] of Object.entries(all)) {
-        if (e.relPath === pathOrRelPath || key.endsWith(pathOrRelPath) || basename(key) === basename(pathOrRelPath)) {
+        if (e.relPath === relPath || (!relPath.includes("/") && basename(key) === relPath)) {
           entry = e;
           break;
         }
@@ -502,8 +509,8 @@ export class WikiEngine {
       writeFileSync(finalAbs, fullContent, { encoding: "utf-8", flag: "wx" });
     } catch (error) {
       const cause = error as NodeJS.ErrnoException;
-      if (cause.code === "EEXIST" && cause.syscall === "open") return "exists: " + finalAbs;
-      return `write-failed: ${error instanceof Error ? error.message : String(error)}`;
+      if (cause.code === "EEXIST" && cause.syscall === "open") return "exists: " + normalizedPath;
+      return "write-failed: repository write failed";
     }
 
     const entry = parseFileEntry(sourceDir, finalAbs);
@@ -524,7 +531,8 @@ export class WikiEngine {
     const { entry, source } = resolved;
 
     const fullPath = resolveWithinSource(source.path, entry.relPath);
-    if (!existsSync(fullPath)) return false;
+    const original = lstatSync(fullPath, {throwIfNoEntry:false});
+    if (!original?.isFile() || original.nlink !== 1) return false;
 
     let content: string;
     try { content = readFileSync(fullPath, "utf-8"); } catch { return false; }
@@ -651,6 +659,8 @@ export class WikiEngine {
     const fullPath = resolveWithinSource(source.path, normalizedPath);
     if (!this.readEntry(normalizedPath, source.id)) return false;
     try {
+      const original = lstatSync(fullPath, {throwIfNoEntry:false});
+      if (!original?.isFile() || original.nlink !== 1) return false;
       writeFileSync(fullPath, content, "utf-8");
       cache.setContent(normalizedPath, content, source.path);
       const entry = parseFileEntry(source.path, fullPath);
@@ -1096,7 +1106,7 @@ export class WikiEngine {
       let available = false;
       try { available = statSync(source.path).isDirectory(); } catch { /* unmounted source */ }
       return {
-        ...source, indexed, available, files: entries.length, hashedFiles, embeddedFiles, embeddings: vectors.embeddings,
+        id: source.id, name: source.name, indexed, available, files: entries.length, hashedFiles, embeddedFiles, embeddings: vectors.embeddings,
         needsRefresh: !indexed || hashedFiles !== entries.length ||
           (c.semanticEnabled && embeddedFiles < entries.length),
       };
@@ -1105,8 +1115,8 @@ export class WikiEngine {
     const rerankerConfig = getRerankerConfig();
     const rerankerStatus = this.reranker?.status?.();
     return {
-      configPath: wikiHome(),
-      sources: sources.map(source => source.path),
+      sources: sources.map(source => source.id),
+      sourcePathHint: "For local administration only: pwiki source-path <source-id>. Repository operations use IDs and relative paths.",
       sourceStates,
       files: legacy ? idx.indexStats().files : sourceStates.reduce((n, s) => n + s.files, 0),
       lastScan: c.lastScan,
@@ -1116,12 +1126,12 @@ export class WikiEngine {
       model: model.id,
       modelDim: model.dim,
       compiled: legacy ? getManifestStats().compiled : compiled,
-      backgroundVectors: this.vectorQueue.status(),
+      backgroundVectors: withoutNativeError(this.vectorQueue.status(), "Background indexing failed."),
       reranker: {
         ...rerankerConfig,
         loaded: rerankerStatus?.loaded ?? (this.reranker !== null),
         runtimeModel: rerankerStatus?.runtimeModel,
-        lastError: rerankerStatus?.lastError,
+        lastError: rerankerStatus?.lastError ? "Optional reranking failed." : undefined,
       },
     };
   }

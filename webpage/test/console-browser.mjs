@@ -9,7 +9,7 @@ import { startPwikiWebpage } from "../dist/server.js";
 const modulePath = process.env.PWIKI_PLAYWRIGHT_MODULE;
 const { chromium } = await import(modulePath ? pathToFileURL(modulePath).href : "playwright");
 const root = await mkdtemp(join(tmpdir(), "pwiki-console-browser-"));
-const app = await startPwikiWebpage({ port: 0, basePath: join(root, "state"), backgroundEmbeddings: false });
+const app = await startPwikiWebpage({ allowSourceManagement: true, allowRepositoryWrites: true, port: 0, basePath: join(root, "state"), backgroundEmbeddings: false });
 const engine = app.service.engine;
 const browser = await chromium.launch({
   executablePath: process.env.PWIKI_CHROMIUM,

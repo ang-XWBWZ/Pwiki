@@ -11,9 +11,10 @@ import {
   WikiEngine,
   migrateMilestoneLedger,
   verifySearchPage,
-  setRerankerConfig,
+  setRerankerConfig, normalizeRelPath,
 } from "@llangtop/pwiki-core";
 import type { EmbeddingDtype, EmbeddingPooling, RerankerConfig, SearchMode } from "@llangtop/pwiki-core";
+import { attachment, readAttachment } from "./attachment.js";
 import { installClientConfig, verifyLocalConnection } from "./onboarding.js";
 
 // Console encoding fix for Windows
@@ -53,11 +54,42 @@ function loadedSource(selector: string) {
   const value = selector.trim();
   if (!value) return null;
   const refs = engine().sourceRefs;
-  const direct = refs.find((ref) => ref.id === value || ref.path === resolve(value));
+  const direct = refs.find((ref) => ref.id === value);
   if (direct) return direct;
   const byName = refs.filter((ref) => ref.name === value);
   return byName.length === 1 ? byName[0] : null;
 }
+
+function selectedId(value?: string) {
+  if (!value) return engine().sourceRefs.find(ref => ref.path === process.env.WIKI_SOURCE)?.id;
+  const source = loadedSource(value);
+  if (!source) throw new Error("Select a loaded source ID or unique name, not a filesystem path.");
+  return source.id;
+}
+
+program.command("source-path <source-id>")
+  .description("Explicit local administrator lookup; not a repository operation input")
+  .action((id) => {
+    const source = engine().sourceRefs.find(ref => ref.id === id);
+    if (!source) { console.error("Use an exact source ID from pwiki status."); process.exitCode = 1; return; }
+    console.log(source.path);
+  });
+
+program.command("attach <relative-path>")
+  .description("Preview a new attachment from stdin, then apply the exact approved preview")
+  .requiredOption("--source <source-id>", "Loaded repository source ID")
+  .option("--apply <preview>", "Apply the reviewed preview using the same input bytes")
+  .action(async (path, opts) => {
+    try {
+      const source = engine().sourceRefs.find(ref => ref.id === opts.source);
+      if (!source) throw new Error("Use the exact source ID.");
+      if (process.stdin.isTTY) throw new Error("Pass the attachment bytes through stdin.");
+      console.log(JSON.stringify(attachment(source,path,await readAttachment(process.stdin),opts.apply),null,2));
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : "Attachment operation failed.");
+      process.exitCode = 1;
+    }
+  });
 
 program
   .command("connect [directory]")
@@ -137,7 +169,7 @@ program
   .command("context [query]")
   .alias("resume")
   .description("Resume one project or retrieve current passages with citations")
-  .option("--source <source>", "Source ID, unique name or path")
+  .option("--source <source>", "Source ID, unique name")
   .option("--task <id>", "Resume a task from the project overview")
   .option("--task-offset <n>", "Continue a task list at nextTaskOffset")
   .option("--include-closed", "Also list completed, cancelled and retracted tasks")
@@ -155,7 +187,7 @@ program
       const result = await wiki.context({
         taskId: opts.task, taskOffset: opts.taskOffset === undefined ? undefined : Number(opts.taskOffset),
         includeClosed: opts.includeClosed, projectOnly: opts.projectOnly,
-        source: opts.source ?? process.env.WIKI_SOURCE, pathPrefix: opts.pathPrefix,
+        source: selectedId(opts.source), pathPrefix: opts.pathPrefix,
         budget: Number(opts.budget), limit: Number(opts.limit), query,
         mode: opts.keyword ? "keyword" : opts.semantic ? "semantic" : "hybrid",
       });
@@ -229,7 +261,7 @@ program
   .description("Search the wiki")
   .option("-k, --keyword", "Keyword only")
   .option("-s, --semantic", "Semantic only")
-  .option("--source <source>", "Source ID, unique name, or path")
+  .option("--source <source>", "Source ID, unique name")
   .option("--path-prefix <path>", "Source-relative directory or file (requires --source)")
   .option("-p, --page <n>", "Page number", "1")
   .option("-f, --full", "Full content (5 per page)")
@@ -241,7 +273,7 @@ program
     let hits;
     try {
       hits = await engine().search(query, mode, {
-        source: opts.source ?? process.env.WIKI_SOURCE,
+        source: selectedId(opts.source),
         pathPrefix: opts.pathPrefix,
       });
     } catch (error: any) {
@@ -297,33 +329,30 @@ program
     }
     if (!engine().addSource(abs)) { console.log(`Already loaded: ${abs}`); return; }
     const count = await engine().loadSource(abs, { keywordOnly: true });
-    const id = loadedSource(abs)?.id;
+    const id = engine().sourceRefs.find(ref => ref.path === abs)?.id;
     console.log(`Loaded ${count} .md files from ${abs}`);
     if (count) console.log(`Try  pwiki context "your question" --source ${id} -k`);
     console.log(`For semantic and hybrid retrieval, enable semantic search and run pwiki refresh ${id}.`);
   });
 
 program
-  .command("unload [path]")
-  .description("Remove data source (omit to list)")
-  .action((path?: string) => {
-    if (!path) {
-      const srcs = engine().sources;
-      if (!srcs.length) { console.log("No sources loaded."); return; }
-      console.log("Loaded sources:");
-      srcs.forEach((s: string, i: number) => console.log(`  ${i + 1}. ${s}`));
-      return;
-    }
-    const removed = engine().removeSource(path);
-    console.log(removed ? `Removed: ${removed}` : `Not found: ${path}`);
+  .command("unload [source-id]")
+  .description("Remove a loaded source registration by ID (omit to list)")
+  .action((id?: string) => {
+    const refs = engine().sourceRefs;
+    if (!id) { for (const ref of refs) console.log(ref.id); return; }
+    const selected = refs.find(s => s.id === id);
+    if (!selected) { console.error("Use the exact source ID."); process.exitCode = 1; return; }
+    const removed = engine().removeSource(selected.id);
+    console.log(removed ? `Removed: ${selected.id}` : "Source not found");
   });
 
 program
   .command("refresh [source]")
-  .description("Update changed Markdown and missing embeddings by source ID, unique name, or path")
+  .description("Update changed Markdown and missing embeddings by source ID, unique name")
   .option("--full", "Rebuild all keyword postings, including unchanged documents")
   .action(async (source, opts) => {
-    source ??= process.env.WIKI_SOURCE;
+    source ??= selectedId();
     if (source) {
       const resolved = loadedSource(source);
       if (!resolved) {
@@ -346,10 +375,14 @@ program
 program
   .command("read <path>")
   .description("Read a wiki entry's full content")
-  .option("--source <source>", "Source ID, unique name, or path")
+  .option("--source <source>", "Source ID, unique name")
   .action((path: string, opts: any) => {
-    const result = engine().readEntry(path, opts.source ?? process.env.WIKI_SOURCE);
-    if (!result) { console.log(`Not found: ${path}`); return; }
+    let result;
+    try {
+      if (!normalizeRelPath(path)) throw new Error("Select a repository-relative file.");
+      result = engine().readEntry(path, selectedId(opts.source));
+    } catch (error) { console.error((error as Error).message); process.exitCode = 1; return; }
+    if (!result) { console.error("Repository entry not found."); process.exitCode = 1; return; }
     console.log(`# ${result.entry.title}\n`);
     console.log(result.content);
   });
@@ -467,10 +500,12 @@ program
   .alias("info")
   .description("Show wiki status")
   .option("--json", "Return structured status and per-source coverage")
-  .option("--check [source]", "Read-only comparison with disk for one source ID, name or path")
+  .option("--check [source]", "Read-only comparison with disk for one source ID or unique name")
   .action(async (opts) => {
     const s = engine().status();
-    const changes = opts.check ? await engine().checkChanges(opts.check === true ? process.env.WIKI_SOURCE : opts.check) : undefined;
+    let changes;
+    try { changes = opts.check ? await engine().checkChanges(selectedId(opts.check === true ? undefined : opts.check)) : undefined; }
+    catch (error) { console.error((error as Error).message); process.exitCode = 1; return; }
     if (opts.json) return console.log(JSON.stringify({ ...s, changes }, null, 2));
     if (changes) {
       console.log(`${changes.sourceId}  ·  ${changes.added} added, ${changes.modified} modified, ${changes.removed} removed`);
@@ -478,7 +513,7 @@ program
       if (changes.omitted) console.log(`  … ${changes.omitted} more changes`);
       if (changes.changes.length) console.log(`  Apply with pwiki refresh ${changes.sourceId}\n`);
     }
-    console.log(`Config:     ${s.configPath}`);
+    console.log(s.sourcePathHint);
     console.log(`Sources:    ${s.sources.length}`);
     console.log(`Files:      ${s.files}`);
     console.log(`Semantic:   ${s.semantic ? "ON" : "OFF"}`);
@@ -491,7 +526,7 @@ program
     if (s.sources.length) {
       console.log("\nSource shards:");
       s.sourceStates.forEach((source, i) => {
-        console.log(`  ${i + 1}. ${source.id}  ${source.path}  ·  ${source.files} files  ·  ${source.embeddedFiles} embedded`);
+        console.log(`  ${i + 1}. ${source.id}  ${source.name}  ·  ${source.files} files  ·  ${source.embeddedFiles} embedded`);
         console.log(!source.available ? "     Reconnect this directory before refreshing." :
           !source.files || source.needsRefresh ? `     pwiki refresh ${source.id}` : `     pwiki resume --source ${source.id}`);
       });
@@ -610,13 +645,13 @@ program
   .action(async (path?: string, opts?: any) => {
     const compileOpts = { model: opts?.model, force: opts?.force };
     if (opts?.all) {
-      const r = await engine().compileAll(opts?.source, parseInt(opts?.limit) || 10, compileOpts);
+      const r = await engine().compileAll(selectedId(opts?.source), parseInt(opts?.limit) || 10, compileOpts);
       console.log(`Compiled: ${r.compiled}, Skipped: ${r.skipped}, Failed: ${r.failed}`);
       r.msgs.forEach((m: string) => console.log(m));
       return;
     }
     if (!path) { console.log("Usage: pwiki compile <path> | pwiki compile --all"); return; }
-    const r = await engine().compileFile(path, { ...compileOpts, source: opts?.source });
+    const r = await engine().compileFile(path, { ...compileOpts, source: selectedId(opts?.source) });
     console.log(r.msg);
   });
 

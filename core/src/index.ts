@@ -12,7 +12,7 @@ export { markdownHash } from "./lib/parser.js";
 export type { BackgroundQueueStatus } from "./lib/background-queue.js";
 
 export { initWikiConfig, setWikiHome, wikiHome } from "./config.js";
-export { normalizeMarkdownRelPath } from "./lib/source-shard.js";
+export { normalizeRelPath, normalizeMarkdownRelPath, sourceRefForPath } from "./lib/source-shard.js";
 export { normalizeKnowledgeAreaId, KnowledgeAreaError } from "./lib/knowledge-area.js";
 export type { KnowledgeAreaFile, KnowledgeAreaSummary, KnowledgeAreaErrorCode } from "./lib/knowledge-area.js";
 
