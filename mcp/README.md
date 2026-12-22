@@ -33,7 +33,7 @@ node cli/dist/index.js connect "/absolute/path/to/notes"
 }
 ```
 
-- `WIKI_HOME` 存放本地索引和领域文件。默认使用 `~/.pwiki`。需要独立数据时使用不同的目录。
+- `WIKI_HOME` 存放索引、配置与兼容记录，不是仓库正文和附件的保存位置。默认使用 `~/.pwiki`。需要独立数据时使用不同的目录。
 - `WIKI_SOURCE` 可选，必须是已选定的绝对目录。连接时比较 Markdown 正文哈希，首次构建关键词索引，重连时只更新变动的文档。不会在连接时生成向量。它为查询和刷新提供默认值，显式传入其他已注册的 source 仍然有效。
 - 未设置默认目录时，服务不会扫描客户端工作目录。首次调用 `wiki_status` 查看下一步。若为空，调用 `wiki_load` 后立即可以用关键词查询。语义和混合检索还需要 `wiki_enable_semantic` 和 `wiki_refresh`。外部编辑后也要刷新。
 - 有多个源且没有默认值时，先从 `wiki_status` 选择一个 ID 传给 `wiki_context`。普通 `wiki_search` 保留跨源查找能力。
@@ -55,7 +55,7 @@ node cli/dist/index.js connect "/absolute/path/to/notes"
 
 调用 `wiki_context` 并传入 `{"query":"如何校验写入结果"}`，从 `passages` 选出支持结论的原文。默认最多返回 5 段原文和 5 个决策，`budget` 限制原文与决策正文的合计 UTF-16 长度，默认 3000，不含元数据。检查 `truncated` 与 `refresh`。需要完整原文时按 source ID 和 path 读取。
 
-仅在用户要求保存时调用 `wiki_remember`，传入短名称 `key`、包含原因的 `decision` 以及原样复制的 `passages[i].citation`。记录保存为当前数据目录下的 Markdown 领域文件。再次调用 `wiki_context`，省略 query，传 `projectOnly: true` 查看决策。有 query 时只显示命中文档关联的记录。
+长期决策先写进仓库 Markdown；如用户另行要求保存兼容回执，再调用 `wiki_remember`，传入短名称 `key`、包含原因的 `decision` 以及原样复制的 `passages[i].citation`。记录保存为当前数据目录下的 Markdown 领域文件。再次调用 `wiki_context`，省略 query，传 `projectOnly: true` 查看决策。有 query 时只显示命中文档关联的记录。
 
 | 状态 | 含义 |
 | --- | --- |
@@ -71,7 +71,7 @@ node cli/dist/index.js connect "/absolute/path/to/notes"
 2. 回顾归档时明确使用 `view: "history"`。历史查询可用时间筛选；关键词搜索需要指定 `ids`，或明确传 `allHistory: true`。未命中不会扩大范围。
 3. 只在用户明确授权后通过 `wiki_milestone_write` 保存或关闭，传 `authorization: "user"`、读到的 `expectedVersion` 和稳定的 `requestId`；重试用同一 ID 和内容。保存后回读。
 
-该功能与本机 Web 共用本地数据目录，不等同于旧任务纪要；不自动迁移现存任务，包含在 npm 1.6.0 的本机 stdio 工具列表中，不包含在远程 HTTP MCP 工具列表中。见[使用与验收](../docs/milestone-l1.md)。
+该功能与本机 Web 共用所选仓库的里程碑账本，不等同于旧任务纪要；不自动迁移现存任务，包含在 npm 1.6.0 的本机 stdio 工具列表中，不包含在远程 HTTP MCP 工具列表中。见[使用与验收](../docs/milestone-l1.md)。
 
 ## 任务交接
 
@@ -107,7 +107,7 @@ node cli/dist/index.js connect "/absolute/path/to/notes"
 
 - 用 `wiki_list_files` 按 `source` 和可选 `pathPrefix` 列索引路径。将 `nextOffset` 作为下一页 `offset`。
 - **调用变更**　修改、改标题或移动文件时，必须将 `wiki_read_entry` 返回的 `revision` 作为 `previousRevision`。遇到 `REVISION_CONFLICT`，重读原文并合并。并发保护覆盖共享同一 `WIKI_HOME` 的新版 stdio 写入进程。外部编辑器、旧客户端直写和多主机写入不在此范围内。
-- 停写后备份原始 Markdown 目录，以及 `WIKI_HOME` 下的 `config.json`、`.checkpoints/`（含授权来源及历史关系）和 `areas/`（含决策）。保留隐藏目录。宿主授权策略单独管理。恢复到空数据目录后，将原件放回原绝对路径，用 `wiki_refresh` 重建对应源索引，再核对引用。源 ID 依赖路径，更换路径需另行迁移。
+- 停写后备份仓库 Markdown、附件及仓库内的 `.pwiki/` 里程碑账本，以及 `WIKI_HOME` 下的 `config.json`、`.checkpoints/`（含授权来源及历史关系）和 `areas/`（含决策）。保留隐藏目录。宿主授权策略单独管理。恢复到空数据目录后，将原件放回原绝对路径，用 `wiki_refresh` 重建对应源索引，再核对引用。源 ID 依赖路径，更换路径需另行迁移。
 
 ## MCP 发现与操作说明
 
@@ -130,14 +130,13 @@ node cli/dist/index.js connect "/absolute/path/to/notes"
 | `wiki_checkpoint` | 按授权追加一份完整的任务纪要 |
 | `wiki_minutes` | 分页回顾一项任务的历史 |
 | `wiki_list_files` | 分页列出一个源内的 Markdown 路径 |
-| `wiki_remember` | 保存已确认的决策及其原文引用 |
+| `wiki_remember` | 明确请求时追加旧格式决策回执；仓库正文优先 |
 | `wiki_search` | 搜索，默认 hybrid；可指定 `source` + `pathPrefix` |
 | `wiki_read_entry` | 按相对路径读全文；建议传入搜索结果的 `sourceId` |
 | `wiki_read_chunk` | 按搜索结果中的 chunk 索引读取片段 |
 | `wiki_read_context` | 读取片段及其前后上下文 |
 | `wiki_area_list` | 列出专属领域知识 Markdown 文件 |
 | `wiki_area_read` | 读取专属领域知识文件 |
-| `wiki_area_write` | 创建或完整替换专属领域知识文件 |
 
 `wiki_status` 会列出稳定的 source ID。设置 `source` 后，Pwiki 只读取该
 物理分片；设置 `pathPrefix` 后，在关键词评分和向量相似度计算前排除路径外
@@ -145,16 +144,13 @@ node cli/dist/index.js connect "/absolute/path/to/notes"
 `sourceId` 继续传给 `wiki_read_entry`、`wiki_read_chunk` 或
 `wiki_read_context`。
 
-领域知识文件位于服务端 `<WIKI_HOME>/areas/<areaId>.md`，不属于 source，也不会触发
-索引、向量或内部查询 Loop。`wiki_area_write` 是完整替换语义；写入后使用
-`wiki_area_read` 回读并校验 `contentHash`。外部 Agent 可以把回读内容作为自己的
-上下文资料，再按正常 Pwiki 工具流程进行检索。
+旧领域文件在服务端本地数据目录，保留只读查询供核对迁移；默认不发布旧领域写工具。新的正文和知识写到已加载的目标仓库。用相对链接引用经授权放入仓库的附件原件。
 
 写入工具也只作用于已加载的数据源。`wiki_create_entry`、`wiki_modify_entry`
 接受 source ID、唯一 source 名称或 source 路径；`wiki_rename_entry` 和
 `wiki_move_entry` 在多个 source 含有同名相对路径时必须传入 source。写入路径
 会统一为小写 `.md`，省略后缀时自动补全；`wiki_refresh` 可直接使用
-`wiki_status` 返回的 source ID。
+`wiki_status` 返回的 source ID。用 `wiki_modify_entry` 更新后，必须用 `wiki_read_entry` 回读仓库原文并校验 `contentHash`（或返回的 `revision`）。
 
 ### 数据源
 

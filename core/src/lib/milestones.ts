@@ -1,13 +1,14 @@
 // Milestones own *claims and associations*, not the source Markdown. Closing
 // one therefore cannot hide a document legitimately referenced by another.
 import Database from "better-sqlite3";
-import { closeSync, lstatSync, openSync } from "node:fs";
+import { closeSync, linkSync, lstatSync, mkdirSync, openSync, unlinkSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { WikiEngine } from "../WikiEngine.js";
 import { wikiHome } from "../config.js";
 import { markdownHash } from "./parser.js";
 
-export type MilestoneErrorCode = "INVALID_REQUEST" | "NOT_FOUND" | "UNKNOWN_SOURCE" | "VERSION_CONFLICT" | "ALREADY_CLOSED" | "REQUEST_ID_REUSED" | "OPEN_ITEMS" | "EVIDENCE_CHANGED" | "FOLLOWUP_REQUIRED" | "EVIDENCE_TOO_LARGE" | "SNAPSHOT_UNAVAILABLE" | "TRANSFER_CONFLICT" | "TRANSFER_CAPACITY" | "LEDGER_UNSAFE";
+export type MilestoneErrorCode = "INVALID_REQUEST" | "NOT_FOUND" | "UNKNOWN_SOURCE" | "VERSION_CONFLICT" | "ALREADY_CLOSED" | "REQUEST_ID_REUSED" | "OPEN_ITEMS" | "EVIDENCE_CHANGED" | "FOLLOWUP_REQUIRED" | "EVIDENCE_TOO_LARGE" | "SNAPSHOT_UNAVAILABLE" | "TRANSFER_CONFLICT" | "TRANSFER_CAPACITY" | "LEDGER_UNSAFE" | "LEDGER_MIGRATION_REQUIRED";
 export class MilestoneError extends Error {
   constructor(public readonly code: MilestoneErrorCode, message: string, public readonly status = 400) {
     super(message); this.name = "MilestoneError";
@@ -76,8 +77,8 @@ function items(value: unknown): Item[] {
       ...(d.evidence === undefined ? {} : { evidence: evidence(d.evidence) }) };
   });
 }
-function summary(r: Head) {
-  return { sourceId: r.source, id: r.id, title: r.title, engineering: r.engineering, version: r.version,
+function summary(r: Head, sourceId: string) {
+  return { sourceId, id: r.id, title: r.title, engineering: r.engineering, version: r.version,
     status: r.status, createdAt: r.created, updatedAt: r.updated,
     ...(r.closed ? { closedAt: r.closed, reason: r.reason, ...(r.followup ? { followupId: r.followup } : {}) } : {}) };
 }
@@ -106,21 +107,21 @@ function blob(db: Db, source: string, ref: Ref): string | undefined {
   if (!row || markdownHash(row.content) !== ref.contentHash) return fail("SNAPSHOT_UNAVAILABLE", "A retained evidence object is missing or damaged", 503);
   return row.content;
 }
-function visibleItem(engine: WikiEngine, db: Db, r: Row, item: Item, hydrate = true) {
+function visibleItem(engine: WikiEngine, db: Db, r: Row, sourceId: string, item: Item, hydrate = true) {
   const ref = item.evidence;
   if (!ref) return { ...item };
   const {captured: _captured, ...identity} = ref;
   const past = r.status === "closed" || ref.purpose === "historical";
-  const current = past ? null : live(engine, r.source, ref);
+  const current = past ? null : live(engine, sourceId, ref);
   const state = !ref.captured ? "missing" : past ? "historical" : current !== null ? "verified" : "review";
   const content = hydrate && (past || state === "verified") ? blob(db, r.source, ref) : undefined;
   return { ...item, text: !past && state !== "verified" ? "" : item.text,
     evidence: { ...identity, state, ...(content === undefined ? {} : {content,contentKind:"source_snapshot" as const}) } };
 }
-function expose(engine: WikiEngine, db: Db, r: Row, edit: boolean) {
+function expose(engine: WikiEngine, db: Db, r: Row, sourceId: string, edit: boolean) {
   const b = JSON.parse(r.body) as RecordBody;
-  return { ...summary(r), notes: b.notes, items: b.items.map(i => {
-    const item = visibleItem(engine, db, r, i);
+  return { ...summary(r, sourceId), notes: b.notes, items: b.items.map(i => {
+    const item = visibleItem(engine, db, r, sourceId, i);
     return edit && !item.text ? {...item, draftText:i.text} : item;
   }) };
 }
@@ -162,15 +163,15 @@ function queryRows(db: Db, scope: Scope, bodies: boolean, offset: number, count:
   return db.prepare("SELECT " + select + " FROM milestones WHERE " + conditions.join(" AND ") + " ORDER BY " + time + " DESC,id ASC LIMIT ? OFFSET ?")
     .iterate(...args, count, offset);
 }
-function readOperation(engine: WikiEngine, db: Db | undefined, source: string, op: string, d: Dict): unknown {
+function readOperation(engine: WikiEngine, db: Db | undefined, source: string, storageKey: string, op: string, d: Dict): unknown {
   if (op === "read") {
     keys(d, ["op","sourceId","id","view","edit"]);
     const key = id(d.id);
     const view = d.view === undefined ? "current" : choice(d.view, ["current","history"], "view");
     if (d.edit !== undefined && (typeof d.edit !== "boolean" || (d.edit && view !== "current"))) fail("INVALID_REQUEST","Draft editing requires current view");
-    const r = db && fetchRow(db, source, key);
+    const r = db && fetchRow(db, storageKey, key);
     if (!r || ((view === "current") !== (r.status === "active"))) return fail("NOT_FOUND", "Not found in selected scope", 404);
-    return expose(engine, db!, r, d.edit === true);
+    return expose(engine, db!, r, source, d.edit === true);
   }
   keys(d, ["op","sourceId","view","engineering","ids","from","to","timeField","limit","offset",...(op === "search" ? ["q","allHistory"] : [])]);
   const scope = makeScope(d, source, op === "search");
@@ -178,24 +179,24 @@ function readOperation(engine: WikiEngine, db: Db | undefined, source: string, o
   const offset = d.offset === undefined ? 0 : num(d.offset, "offset", 0, 1_000_000);
   const results: unknown[] = [];
   if (op === "list" && db) {
-    for (const row of queryRows(db, scope, false, offset, limit+1)) results.push(summary(row as Head));
+    for (const row of queryRows(db, {...scope, sourceId:storageKey}, false, offset, limit+1)) results.push(summary(row as Head, source));
   }
   if (op === "search") {
     const query = str(d.q, "query", 500).trim().toLowerCase();
     let skipped = 0;
-    if (db) outer: for (const row of queryRows(db, scope, true, 0, -1)) {
+    if (db) outer: for (const row of queryRows(db, {...scope, sourceId:storageKey}, true, 0, -1)) {
       const r = row as Row, b = JSON.parse(r.body) as RecordBody;
       const add = (field: string, text: string, itemId?: string, itemState?: string, evidenceState?: string) => {
         const at = text.toLowerCase().indexOf(query); if (at < 0) return;
         if (skipped++ < offset) return;
-        results.push({id:r.id, milestoneId:r.id, sourceId:r.source, version:r.version, title:r.title, status:r.status, field,
+        results.push({id:r.id, milestoneId:r.id, sourceId:source, version:r.version, title:r.title, status:r.status, field,
           ...(itemId === undefined ? {} : {itemId,itemState,...(evidenceState ? {evidenceState} : {})}), snippet:text.slice(Math.max(0,at-60),at+query.length+120)});
       };
       add("title",r.title); add("notes",b.notes);
       if (results.length > limit) break;
       for (const raw of b.items) {
         if (r.status === "active" && !raw.text.toLowerCase().includes(query)) continue;
-        const item = visibleItem(engine, db, r, raw, r.status === "closed");
+        const item = visibleItem(engine, db, r, source, raw, r.status === "closed");
         // Historical citations attached to an active draft remain visible when
         // explicitly opening it; they are never a current search result.
         if (r.status === "active" && item.evidence && (!("state" in item.evidence) || item.evidence.state !== "verified")) continue;
@@ -209,7 +210,7 @@ function readOperation(engine: WikiEngine, db: Db | undefined, source: string, o
   return {scope, items:results.slice(0,limit), nextOffset:results.length > limit ? offset+limit : null};
 }
 
-function writeOperation(engine: WikiEngine, db: Db, source: string, op: "save" | "close", d: Dict) {
+function writeOperation(engine: WikiEngine, db: Db, source: string, sourceId: string, op: "save" | "close", d: Dict) {
   const shared = ["op","sourceId","id","requestId","expectedVersion"];
   keys(d, [...shared, ...(op === "save" ? ["title","engineering","notes","items"] : ["reason","followupId"])]);
   const key = id(d.id), request = id(d.requestId), version = num(d.expectedVersion,"expectedVersion",0,Number.MAX_SAFE_INTEGER - 1);
@@ -226,7 +227,7 @@ function writeOperation(engine: WikiEngine, db: Db, source: string, op: "save" |
   const previous = db.prepare("SELECT digest,receipt FROM milestone_requests WHERE source=? AND request=?").get(source,request) as {digest:string;receipt:string} | undefined;
   if (previous) {
     if (previous.digest !== digest) return fail("REQUEST_ID_REUSED","Request ID already used for a different mutation",409);
-    return JSON.parse(previous.receipt);
+    return {...JSON.parse(previous.receipt), sourceId};
   }
   const r = fetchRow(db,source,key);
   if (r?.status === "closed") return fail("ALREADY_CLOSED","This archive is immutable",409);
@@ -246,7 +247,7 @@ function writeOperation(engine: WikiEngine, db: Db, source: string, op: "save" |
       const origin = origins.get(item.id); if (origin) item.origin = origin;
       const ref = item.evidence; if (!ref) continue;
       const old = prev.get(JSON.stringify([ref.path,ref.contentHash]));
-      const content = old ? blob(db,source,old) ?? null : live(engine,source,ref);
+      const content = old ? blob(db,source,old) ?? null : live(engine,sourceId,ref);
       if (content === null) continue;
       const bytes = Buffer.byteLength(content); total += bytes;
       if (bytes > LIMIT.blob || total > LIMIT.record) return fail("EVIDENCE_TOO_LARGE","Selected evidence exceeds snapshot budget",413);
@@ -272,7 +273,7 @@ function writeOperation(engine: WikiEngine, db: Db, source: string, op: "save" |
     for (const item of b.items) {
       const ref = item.evidence; if (!ref) continue;
       if (ref.captured) blob(db,source,ref);
-      if (reason === "completed" && ref.purpose === "acceptance" && (!ref.captured || live(engine,source,ref) === null))
+      if (reason === "completed" && ref.purpose === "acceptance" && (!ref.captured || live(engine,sourceId,ref) === null))
         return fail("EVIDENCE_CHANGED","Required evidence is missing or changed; verify before completing",409);
     }
     if (reason === "transferred" && target) {
@@ -303,55 +304,147 @@ function writeOperation(engine: WikiEngine, db: Db, source: string, op: "save" |
   const stored = fetchRow(db,source,key)!;
   // Replays return only a receipt, never an old body from outside the
   // caller's current/history view.
-  const receipt = {sourceId:source,id:key,version:stored.version,status:stored.status,updatedAt:stored.updated,
+  const receipt = {sourceId,id:key,version:stored.version,status:stored.status,updatedAt:stored.updated,
     ...(stored.closed ? {closedAt:stored.closed,reason:stored.reason,...(stored.followup ? {followupId:stored.followup} : {})} : {})};
   db.prepare("INSERT INTO milestone_requests VALUES(?,?,?,?)").run(source,request,digest,JSON.stringify(receipt));
   return receipt;
 }
 
-// SQLite's default 0644 would broaden the readers of a captured 0600
-// note inside a typical 0755 home. Create the DB before SQLite opens it;
-// don't follow symlinks (including dangling ones) or trust a shared writer.
-function ledgerPath(home: string, writing: boolean): string | undefined {
-  const file = join(home, "milestones-v1.sqlite3");
-  const unix = typeof process.geteuid === "function";
-  const safe = () => fail("LEDGER_UNSAFE","Milestone storage must use a private file in an owner-controlled home",503);
-  const parent = lstatSync(home);
-  if (!parent.isDirectory() || (unix && (parent.uid !== process.geteuid!() || (parent.mode & 0o022) !== 0))) return safe();
-  if (writing) {
+// The repository owns the ledger. Keep its internal key independent of the
+// index-derived source ID so a different index home (or repository path) works.
+const repositoryKey = "repository";
+const ledgerName = "milestones-v2.sqlite3";
+const legacyName = "milestones-v1.sqlite3";
+const unix = typeof process.geteuid === "function";
+const unsafe = () => fail("LEDGER_UNSAFE", "Milestones require an owner-controlled repository and a private ledger directory/file; never fall back to the index home for writes.", 503);
+
+function safeDir(dir: string, privateDir: boolean) {
+  const stat = lstatSync(dir, {throwIfNoEntry:false});
+  if (!stat?.isDirectory() || (unix && (stat.uid !== process.geteuid!() || (stat.mode & (privateDir ? 0o077 : 0o022)) !== 0))) return unsafe();
+}
+
+function safeFile(file: string, create: boolean) {
+  if (create) {
     try { closeSync(openSync(file,"wx",0o600)); }
-    catch (err) { if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err; }
+    catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; }
   }
-  const stat = lstatSync(file,{throwIfNoEntry:false});
+  const stat = lstatSync(file, {throwIfNoEntry:false});
   if (!stat) return undefined;
-  if (!stat.isFile() || stat.nlink !== 1 || (unix && (stat.uid !== process.geteuid!() || (stat.mode & 0o077) !== 0))) return safe();
+  if (!stat.isFile() || stat.nlink !== 1 || (unix && (stat.uid !== process.geteuid!() || (stat.mode & 0o077) !== 0))) return unsafe();
   return file;
 }
 
-/**
- * One local lifecycle contract shared by transports. Mutating callers use
- * withWorkspaceWrite around this call to coordinate application Markdown
- * writers with evidence verification; SQLite serializes the milestone
- * operations independently. This cannot lock arbitrary external editors.
- */
+function repositoryDir(root: string, create: boolean) {
+  safeDir(root, false);
+  const dir = join(root, ".pwiki");
+  if (!lstatSync(dir, {throwIfNoEntry:false})) {
+    if (!create) return undefined;
+    try { mkdirSync(dir, {mode:0o700}); }
+    catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; }
+  }
+  safeDir(dir, true);
+  return dir;
+}
+
+function openRepository(file: string, readonly: boolean) {
+  // This store uses SQLite rollback journaling on a single local writer host.
+  // Live filesystem sync or arbitrary database mutation is not a merge protocol.
+  if (lstatSync(file+"-wal", {throwIfNoEntry:false}) || lstatSync(file+"-shm", {throwIfNoEntry:false})) return unsafe();
+  safeFile(file+"-journal", false);
+  const db = new Database(file, {readonly, fileMustExist:true, timeout:3000});
+  try {
+    db.pragma("trusted_schema=OFF");
+    if (db.pragma("journal_mode", {simple:true}) !== "delete") return unsafe();
+    if (!readonly) db.pragma("synchronous=FULL");
+    return db;
+  } catch (error) { db.close(); throw error; }
+}
+
+function hasTable(db: Db) {
+  return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='milestones'").get();
+}
+function openLegacy() {
+  const home = wikiHome();
+  safeDir(home, false);
+  const file = safeFile(join(home, legacyName), false);
+  if (!file) return undefined;
+  const db = new Database(file, {readonly:true, fileMustExist:true, timeout:3000});
+  db.pragma("trusted_schema=OFF");
+  return db;
+}
+function sourceRef(engine: WikiEngine, sourceId: string) {
+  return engine.sourceRefs.find(s => s.id === sourceId) ??
+    fail("UNKNOWN_SOURCE","Choose an exact loaded source ID",404);
+}
+
+/** Report or copy one source's legacy ledger. Never remove old data or overwrite a
+ * repository ledger. Applying intentionally stores historical evidence in the
+ * selected repository; review who can read it before doing so. */
+export function migrateMilestoneLedger(engine: WikiEngine, sourceId: string, apply = false) {
+  const source = sourceRef(engine, sourceId);
+  const dir = repositoryDir(source.path, false);
+  if (dir && safeFile(join(dir,ledgerName),false)) return {sourceId, status:"repository_exists"};
+  const legacy = openLegacy();
+  if (!legacy) return {sourceId,status:"no_legacy_records"};
+  try {
+    return legacy.transaction(() => {
+      if (!hasTable(legacy)) return {sourceId,status:"no_legacy_records"};
+      const count = (table: string) => (legacy.prepare("SELECT count(*) AS n FROM "+table+" WHERE source=?").get(sourceId) as {n:number}).n;
+      const counts = {milestones:count("milestones"),evidence:count("milestone_objects"),receipts:count("milestone_requests")};
+      if (!counts.milestones) return {sourceId,status:"no_legacy_records"};
+      if (!apply) return {sourceId,status:"preview",...counts};
+      const dest = repositoryDir(source.path,true)!;
+      const stage = join(dest, ".migrate-"+randomUUID()+".sqlite3");
+      closeSync(openSync(stage,"wx",0o600));
+      try {
+        const db = openRepository(stage,false);
+        try {
+          db.transaction(() => {
+            db.exec(schema);
+            const copy = (table:string, columns:string[]) => {
+              const fields = columns.join(",");
+              const rows = legacy.prepare("SELECT "+fields+" FROM "+table+" WHERE source=?");
+              const insert = db.prepare("INSERT INTO "+table+"(source,"+fields+") VALUES("+columns.map(()=>"?").concat("?").join(",")+")");
+              for (const row of rows.iterate(sourceId) as Iterable<Dict>) insert.run(repositoryKey,...columns.map(k=>row[k]));
+            };
+            copy("milestones",["id","title","engineering","version","status","created","updated","closed","reason","followup","body"]);
+            copy("milestone_objects",["digest","content"]);
+            copy("milestone_requests",["request","digest","receipt"]);
+          }).immediate();
+        } finally { db.close(); }
+        try { linkSync(stage,join(dest,ledgerName)); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code==="EEXIST") return fail("VERSION_CONFLICT","Repository ledger already exists; no existing data was replaced.",409); throw error; }
+        return {sourceId,status:"migrated",...counts};
+      } finally { unlinkSync(stage); }
+    })();
+  } finally { legacy.close(); }
+}
+
+/** Shared lifecycle contract: repository ledger owns transactions; the home
+ * workspace lock still coordinates callers with Markdown edits on that host. */
 export function milestoneOperation(engine: WikiEngine, input: unknown): unknown {
   const d = object(input,"request"), op = choice(d.op, ["save","close","list","read","search"] as const, "milestone operation");
-  const source = str(d.sourceId,"sourceId",512);
-  if (!engine.sourceRefs.some(s => s.id === source)) return fail("UNKNOWN_SOURCE","Choose an exact loaded project ID",404);
+  const source = str(d.sourceId,"sourceId",512), ref = sourceRef(engine, source);
   const write = op === "save" || op === "close";
-  // The ledger is authoritative, not a search index or a part of a source
-  // shard. Refresh/unload operations must never delete it.
-  const file = ledgerPath(wikiHome(),write);
-  if (file === undefined) return readOperation(engine,undefined,source,op,d);
-  const db = new Database(file,{readonly:!write,timeout:3000});
-  try {
-    if (!write) {
-      return db.transaction(() => {
-        const initialized = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='milestones'").get();
-        return readOperation(engine,initialized ? db : undefined,source,op,d);
+  let dir = repositoryDir(ref.path,false);
+  let file = dir && safeFile(join(dir,ledgerName),false);
+  if (!file) {
+    const legacy = openLegacy();
+    try {
+      const retained = legacy && legacy.transaction(() => {
+        if (!hasTable(legacy) || !legacy.prepare("SELECT 1 FROM milestones WHERE source=? LIMIT 1").get(source)) return undefined;
+        if (write) return fail("LEDGER_MIGRATION_REQUIRED","Legacy milestones are read-only. Preview repository migration with pwiki milestone-migrate --source ID; do not create a separate ledger.",409);
+        return {payload:readOperation(engine,legacy,source,source,op,d)};
       })();
-    }
-    db.pragma("synchronous=FULL");
-    return db.transaction(() => {db.exec(schema); return writeOperation(engine,db,source,op,d);}).immediate();
+      if (retained) return retained.payload;
+    } finally { legacy?.close(); }
+    if (!write) return readOperation(engine,undefined,source,repositoryKey,op,d);
+    dir = repositoryDir(ref.path,true)!;
+    file = safeFile(join(dir,ledgerName),true)!;
+  }
+  const db = openRepository(file,!write);
+  try {
+    if (!write) return db.transaction(() => readOperation(engine,hasTable(db) ? db : undefined,source,repositoryKey,op,d))();
+    return db.transaction(() => {db.exec(schema); return writeOperation(engine,db,repositoryKey,source,op,d);}).immediate();
   } finally {db.close();}
 }

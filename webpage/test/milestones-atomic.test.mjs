@@ -26,7 +26,7 @@ test("injected receipt-write failure rolls back archive and leaves an idempotent
   const saved = invoke({op:"save", id, expectedVersion:0, requestId:"create-intake", title:"Warehouse intake",
     notes:"Keep the exact receipt.", items:[{id:"proof",text:"Scan completed",state:"done",evidence:{path:"intake.md",contentHash:markdownHash(raw)}}]});
   const close = {op:"close",id,expectedVersion:saved.version,requestId:"close-intake",reason:"completed"};
-  const fault = new Database(join(home, "milestones-v1.sqlite3"));
+  const fault = new Database(join(source, ".pwiki", "milestones-v2.sqlite3"));
   try {
     // The trigger aborts the second write, after the UPDATE changed status, but
     // before the transaction can expose a closed archive and successful receipt.

@@ -49,11 +49,13 @@ function sourceFailure(selector: string) {
   return failure("UNKNOWN_SOURCE", `Source not found or ambiguous: ${selector}`);
 }
 
+const legacyAreaWrite = process.env.PWIKI_ENABLE_LEGACY_AREA_WRITE === "1";
+
 const SERVER_INSTRUCTIONS = [
   "Call wiki_status first. A source is a Markdown repository; select a mapped project entry or explicit paths.",
   "Use wiki_context for evidence and task candidates; choose by intent. Cite and review original files.",
-  "Use milestones for current progress; explicitly request closed history.",
-  "When authorized to curate, update useful existing Markdown and make it reachable from the project entry. Link evidence from milestones.",
+  "Use repository milestones for current progress; explicitly request closed history.",
+  "The selected repository is authoritative. Save deliverables, attachments, reviewed decisions and reusable knowledge in the authorized repository, not in WIKI_HOME. Verify the repository path and navigate from the project entry. A milestone references repository evidence; legacy local records are not repository copies.",
   "Reading never grants permission to write or confirm decisions.",
 ].join(" ");
 
@@ -63,7 +65,7 @@ const OPERATION_GUIDE = `# Pwiki operation guide
 
 1. Call \`wiki_status\` to inspect sources, files, semantic state, embeddings, and compilation state.
 2. If empty, use \`wiki_load\` with a user-selected repository. Keyword search is ready immediately. Discover and select host-mapped projects with wiki_status(discoverProjects=true, projectId=...). Open the returned entry; routing metadata is not access control.
-3. Use \`wiki_context\` for one project's evidence. Use projectOnly=true without query for saved decisions and entry points. Only use \`wiki_remember\` with a reviewed citation and explicit permission to save the decision.
+3. Use \`wiki_context\` for one project's evidence. Use projectOnly=true without query for saved decisions and entry points. Record approved decisions in repository Markdown. Legacy decision records are historical or auxiliary, not the only copy.
 4. For more results use \`wiki_search\` with a source ID and optional pathPrefix. Scoped search never falls back to other sources.
 5. Read a result with \`wiki_read_entry\`, \`wiki_read_chunk\`, or \`wiki_read_context\`, passing its \`sourceId\`.
 
@@ -81,7 +83,7 @@ const OPERATION_GUIDE = `# Pwiki operation guide
 - Check for edits during a session with \`wiki_status\` and checkChanges=true. Use \`wiki_refresh\` to apply them. Set full=true for a full keyword rebuild.
 - For approved knowledge curation, update existing useful Markdown and verify a route from the project entry. Progress belongs in milestones; cite the Markdown originals.
 - Use \`wiki_list_files\` for indexed paths. For approved edits, renames or moves, pass the revision from \`wiki_read_entry\` as previousRevision. Re-read on conflict. Keyword indexes are updated before return. Enabled vectors are queued.
-- Use \`wiki_area_list\` and \`wiki_area_read\` to inspect dedicated domain knowledge files. Use \`wiki_area_write\` to create or replace one; it changes only \`<WIKI_HOME>/areas/<areaId>.md\` and does not add a source, refresh an index, generate embeddings, or run an internal query loop.
+- Use \`wiki_area_list\` and \`wiki_area_read\` only to review old local notes. Create or update durable knowledge in the selected repository. Keep non-Markdown originals in an authorized repository attachment directory and link them from Markdown; the Markdown index is not an attachment store.
 - Write tools only target loaded sources. Source IDs, unique names, and source paths are accepted; rename/move require an explicit source when the relative path is duplicated across sources. Write paths are canonicalized to lower-case \`.md\`.
 
 ## Semantic search and LLM compilation
@@ -111,7 +113,7 @@ const TOOL_REFERENCE = `# Pwiki command reference
 
 - \`wiki_load\`, \`wiki_refresh\`, \`wiki_unload\`: add, update, or remove a source.
 - \`wiki_create_entry\`, \`wiki_modify_entry\`, \`wiki_rename_entry\`, \`wiki_move_entry\`: create or change Markdown entries.
-- \`wiki_area_list\`, \`wiki_area_read\`, \`wiki_area_write\`: maintain dedicated domain knowledge Markdown files outside indexed sources.
+- \`wiki_area_list\`, \`wiki_area_read\`: review legacy local notes. For new knowledge use repository entry tools.
 
 ## Semantic and compilation lifecycle
 
@@ -432,7 +434,7 @@ tool(
 
 tool(
   "wiki_milestone_write",
-  "Only after explicit user authorization. Save a complete milestone (new: expectedVersion 0) or close the selected version. Read before updates. Reuse the same requestId and payload only for exact retries; read back the result in the matching view.",
+  "Save in the selected repository ledger, not the index home. Only after explicit user authorization. Save a complete milestone (new: expectedVersion 0) or close the selected version. Read before updates. Reuse the same requestId and payload only for exact retries; read back the result in the matching view.",
   {
     op: z.enum(["save", "close"]), sourceId: milestoneSource, authorization: z.literal("user"),
     id: milestoneId, expectedVersion: z.number().int().nonnegative(), requestId: milestoneId,
@@ -499,7 +501,7 @@ if (process.env.PWIKI_ENABLE_PERSPECTIVES === "1") tool(
 
 tool(
   "wiki_checkpoint",
-  "Only after user approval or an enabled automatic policy, append a complete task snapshot. Include next, verified, unverified or pendingDecision. Reuse id for exact retries. Verify via wiki_context with taskId. Never turn progress into a decision.",
+  "Local coordination metadata only; save durable work and evidence in the selected repository first. Only after user approval or an enabled automatic policy, append a task snapshot. Include next, verified, unverified or pendingDecision. Reuse id for exact retries. Verify via wiki_context with taskId. Never turn progress into a decision.",
   {
     source: projectSelector,
     authorization: z.enum(["user", "policy"]).optional().describe("Required. Use user for explicit permission, policy only with PWIKI_AUTO_CHECKPOINT=1."),
@@ -542,7 +544,7 @@ tool(
 
 tool(
   "wiki_remember",
-  "Only after the user requests saving a decision, copy a citation from wiki_context. The file must still match. Verify with wiki_context using projectOnly=true without query. Replacing a key requires previousRevision.",
+  "Compatibility receipt in the local data directory, not a repository decision. First save reviewed decisions in repository Markdown. If the user specifically asks for a compatibility receipt, copy a citation from wiki_context. The file must still match. Verify with wiki_context using projectOnly=true without query. Replacing a key requires previousRevision.",
   {
     key: z.string().min(1).max(80).describe("Short project-local name using letters, digits, underscore or hyphen."),
     decision: z.string().trim().min(1).max(2000).describe("The reviewed decision and its reason."),
@@ -847,9 +849,9 @@ tool(
   },
 );
 
-tool(
+if (legacyAreaWrite) tool(
   "wiki_area_write",
-  "After reading an existing note and obtaining approval, create or replace a full Markdown area outside indexes. Call wiki_area_read to verify its contentHash.",
+  "Explicit legacy compatibility only: replaces a local area, not repository knowledge. Never use it to save a repository deliverable.",
   {
     areaId: z.string().min(1).describe("Logical area ID, for example ami/dlms; parent and absolute paths are rejected"),
     content: z.string().describe("Complete UTF-8 Markdown content; replacement semantics"),
@@ -1126,7 +1128,7 @@ tool(
     const contract = { deployment: "local", capabilities: {
       sourceSelection: true, serverAssignedAuthor: false, checkpoints: true,
       fileEditing: true, readDecisions: true, saveDecisions: true, milestones: true,
-      repositoryProjects: true,
+      repositoryProjects: true, milestoneStorage: "repository", legacyAreaWrite,
       perspectives: process.env.PWIKI_ENABLE_PERSPECTIVES === "1",
     } };
     let repository;

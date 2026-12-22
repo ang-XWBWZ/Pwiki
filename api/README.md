@@ -63,7 +63,7 @@ API 端不应：
 | `GET` | `/api/v1/entry?source=&path=` | 读取全文 | 只读 |
 | `GET` | `/api/v1/areas` | 列出专属领域知识 Markdown 文件 | 只读 |
 | `GET` | `/api/v1/areas/:areaId` | 读取一个专属领域知识文件 | 只读 |
-| `PUT` | `/api/v1/areas/:areaId` | 创建或完整替换一个专属领域知识文件 | 持久化 |
+| `PUT` | `/api/v1/areas/:areaId` | 旧领域文件兼容入口，默认禁用 | 需独立显式开启 |
 | `POST` | `/api/v1/entries` | 创建 Markdown 条目 | 持久化 |
 | `PUT` | `/api/v1/entry` | 覆盖完整 Markdown 内容 | 持久化 |
 | `PATCH` | `/api/v1/entry/title` | 更新 frontmatter 标题 | 持久化 |
@@ -82,18 +82,7 @@ API 端不应：
 版本不符或原位置消失时返回 `409 ENTRY_CHANGED`，不执行该修改。Web 默认带上该字段；
 旧客户端省略字段仍可写，但没有版本保护。该合约不替代多端同步，也不能检测内容恢复到同一哈希的 ABA。
 
-领域知识文件使用独立的 `areaId`，对应服务端的
-`<WIKI_HOME>/areas/<areaId>.md`，不属于任何 loaded source，不参与 BM25、embedding
-或 refresh。`PUT` 使用完整替换语义，请求体为
-`{"content":"# ..."}`；返回值包含 `contentHash`，便于外部调用方保存后回读校验。
-领域文件写权限由 `allowKnowledgeAreaManagement` 控制；HTTP 服务默认只在 loopback
-绑定时开放。非 loopback 服务需要显式启动：
-
-```bash
-npm run api -- --host 0.0.0.0 --allow-knowledge-area-management
-```
-
-当前 API 没有身份认证和 TLS，因此不要把该写权限服务直接暴露到公网。
+旧领域文件仅保留读取。通用 source 管理授权不自动开放领域写入，含 loopback。新的正文写入已选择的 source。需要维持旧集成时应有意启用独立的兼容选项 `allowKnowledgeAreaManagement`；当前 API 没有认证与 TLS，不公开部署旧写入口。
 
 ## 页面适配器边界
 

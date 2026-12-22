@@ -29,16 +29,9 @@ pwiki resume --source .
 
 从仓库根目录运行时，将 `pwiki` 换成 `node cli/dist/index.js`。
 
-### 保存一次经过核实的决策
+### 保存正文与决策
 
-先检查 `pwiki context "问题" --source <ID> --json` 返回的 `passages`。确认原文后从同一个 citation 复制 sourceId、path、行号和 contentHash。
-
-```bash
-pwiki remember verify "写入后回读并检查哈希" --source <ID> --path docs/guide.md --lines 12-14 --hash <contentHash>
-pwiki resume --source <ID> --json
-```
-
-替换已保存的决策时需要 `--previous-revision <revision>`。文件变化后，旧结论将标记为待检查。刷新无法自动认可原结论。详见 [MCP 项目上下文说明](https://github.com/ang-XWBWZ/Pwiki/blob/main/mcp/README.md#返回项目)。
+先确认依据、源 ID 和正文落点。新文件用 `pwiki create <源> <相对路径>.md`；已有原文用版本化 MCP 或受控编辑器更新。同一来源回读正文、检查附件相对链接。旧决策回执可读，但不是仓库正文；仓库不可写时不要改存本机状态目录。
 
 ### 常用命令
 
@@ -66,11 +59,9 @@ pwiki read <路径>                  # 读全文
 pwiki read <路径> --source <ID>    # 精确读取指定源内的同名路径
 pwiki create <源> <文件>.md -t "标题" --tags "a,b"
 
-# 领域知识文件（位于 <WIKI_HOME>/areas，不参与 source 索引）
+# 旧领域文件，仅核对迁移；新正文用仓库条目工具
 pwiki area list
 pwiki area read <areaId>
-pwiki area write <areaId> --file <UTF-8 Markdown 文件>
-pwiki area write <areaId> --content "# 领域知识"
 
 # 模型
 pwiki models                       # 列表
@@ -101,6 +92,4 @@ pwiki info                         # status 的便捷别名
 | `LLM_API_BASE` | 自定义 API 地址 |
 | `LLM_MODEL` | 自定义模型（默认 `deepseek-chat`） |
 
-领域知识文件使用 `areaId` 定位，例如 `ami/dlms` 对应
-`<WIKI_HOME>/areas/ami/dlms.md`。`area write` 是完整替换，不会自动 refresh、生成
-embedding 或运行内部查询 Loop；外部 Agent 可以先用 `area read` 读取，再决定如何注入。
+旧领域知识的独立 `areaId` 位于本地数据目录，只作历史复核。默认 CLI 不开放通用旧领域写入。里程碑旧账本可以用 `pwiki milestone-migrate --source <ID>` 查看迁移数量，再按仓库权限决定是否迁移。

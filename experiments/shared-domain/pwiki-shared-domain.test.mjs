@@ -43,7 +43,7 @@ async function openDomain(root, key) {
   try {
     await c.connect(new StdioClientTransport({
       command: process.execPath, args: [backend], cwd: dir, stderr: 'pipe',
-      env: { HOME: dir, WIKI_HOME: join(dir, 'data'), WIKI_SOURCE: sourcePath, WIKI_MODELS_DIR: join(dir, 'models') }
+      env: { HOME: dir, WIKI_HOME: join(dir, 'data'), WIKI_SOURCE: sourcePath, WIKI_MODELS_DIR: join(dir, 'models'), PWIKI_ENABLE_LEGACY_AREA_WRITE: '1' }
     }));
     const source = (await invoke(c, 'wiki_status')).sourceId;
     assert(source);

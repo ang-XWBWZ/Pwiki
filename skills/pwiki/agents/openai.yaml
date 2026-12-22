@@ -1,4 +1,4 @@
 interface:
   display_name: "Pwiki 项目知识"
   short_description: "查项目原文，接续未完工作，把已验证的结果整理进仓库"
-  default_prompt: "使用 $pwiki 找到当前项目的原文和依据；若我要求整理，让同事从项目入口就能读到结果。"
+  default_prompt: "使用 $pwiki 找到当前项目的原文和依据；若我要求整理，把正文和附件放到指定仓库，并从项目入口读回核验。"

@@ -1,0 +1,46 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { execFileSync } from "node:child_process";
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { startPwikiApi } from "../../api/dist/server.js";
+
+const mcp = fileURLToPath(new URL("../dist/index.js", import.meta.url));
+const cli = fileURLToPath(new URL("../../cli/dist/index.js", import.meta.url));
+test("default write discovery routes deliverables to the repository, not home areas", async t => {
+  const temp = await mkdtemp(join(tmpdir(), "pwiki-repo-surface-"));
+  const home = join(temp,"index"), repo = join(temp,"repo");
+  await mkdir(repo); await writeFile(join(repo,"README.md"),"# Project\n");
+  const env = {...process.env,WIKI_HOME:home,WIKI_SOURCE:repo,PWIKI_ENABLE_LEGACY_AREA_WRITE:"0"};
+  const client = new Client({name:"repo-write-test",version:"1.0"});
+  t.after(async()=> {await client.close();await rm(temp,{recursive:true,force:true});});
+  const transport = new StdioClientTransport({command:process.execPath,args:[mcp],env});
+  await client.connect(transport);
+  const list=(await client.listTools()).tools.map(x=>x.name);
+  assert.ok(list.includes("wiki_area_read"));
+  assert.ok(!list.includes("wiki_area_write"));
+  const guide=(await client.readResource({uri:"pwiki://guide/operations"})).contents[0].text;
+  assert.match(guide,/attachments|originals/);
+  assert.doesNotMatch(guide,/wiki_area_write/);
+  const status=await client.callTool({name:"wiki_status",arguments:{}});
+  assert.ok(!status.isError,JSON.stringify(status));
+  const current=(status.structuredContent ?? JSON.parse(status.content[0].text)).sources[0];
+  const note=await client.callTool({name:"wiki_create_entry",arguments:{source:current.id,path:"result.md",content:"# Real result\n"}});
+  assert.equal(Boolean(note.isError),false);
+  assert.match(await readFile(join(repo,"result.md"),"utf8"),/# Real result/);
+  assert.doesNotMatch(execFileSync(process.execPath,[cli,"area","--help"],{env,encoding:"utf8"}),/^  write/m);
+  await assert.rejects(access(join(home,"areas","result.md")),{code:"ENOENT"});
+});
+test("loopback source management does not implicitly permit writes to home areas",async t=>{
+  const root=await mkdtemp(join(tmpdir(),"pwiki-repo-http-"));
+  const app=await startPwikiApi({host:"127.0.0.1",port:0,basePath:root,allowSourceManagement:true});
+  t.after(async()=> {await app.close();await rm(root,{recursive:true,force:true});});
+  const url="http://127.0.0.1:"+app.server.address().port+"/api/v1/areas/result";
+  const res=await fetch(url,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({content:"# Must not persist"})});
+  assert.equal(res.status,403,await res.text());
+  await assert.rejects(access(join(root,"areas","result.md")),{code:"ENOENT"});
+});

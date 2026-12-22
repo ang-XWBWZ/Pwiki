@@ -9,6 +9,7 @@ import { createRequire } from "node:module";
 import { Command } from "commander";
 import {
   WikiEngine,
+  migrateMilestoneLedger,
   verifySearchPage,
   setRerankerConfig,
 } from "@llangtop/pwiki-core";
@@ -202,7 +203,7 @@ program
 
 program
   .command("remember <key> <decision>")
-  .description("Save a reviewed project decision using a citation from pwiki context --json")
+  .description("Save an explicit legacy decision receipt; durable decisions belong in repository Markdown")
   .requiredOption("--source <id>", "Source ID in the citation")
   .requiredOption("--path <path>", "Source-relative Markdown path")
   .requiredOption("--lines <start-end>", "Reviewed line range, e.g. 12-14")
@@ -413,9 +414,9 @@ areaCommand
     }
   });
 
-areaCommand
+if (process.env.PWIKI_ENABLE_LEGACY_AREA_WRITE === "1") areaCommand
   .command("write <areaId>")
-  .description("Create or replace one dedicated domain knowledge file")
+  .description("Legacy local area write; not a repository deliverable")
   .option("--content <text>", "Complete Markdown content")
   .option("--file <path>", "Read complete Markdown content from a UTF-8 file")
   .action((areaId: string, opts: any) => {
@@ -448,6 +449,15 @@ areaCommand
       console.error(`Knowledge area write failed: ${error instanceof Error ? error.message : String(error)}`);
       process.exitCode = 1;
     }
+  });
+
+program.command("milestone-migrate")
+  .description("Preview legacy milestones that would be copied into the selected repository")
+  .requiredOption("--source <id>", "Exact loaded source ID")
+  .option("--apply", "Copy to the repository after reviewing its audience and stopping older writers")
+  .action((opts) => {
+    try { console.log(JSON.stringify(migrateMilestoneLedger(engine(), opts.source, Boolean(opts.apply)), null, 2)); }
+    catch (error) { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; }
   });
 
 // ═══════════════ status ═══════════════

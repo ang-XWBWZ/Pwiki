@@ -97,4 +97,4 @@ export {
   buildFileLLMEmbeddingText,
 } from "./lib/semantic-compiler.js";
 
-export { milestoneOperation, MilestoneError } from "./lib/milestones.js";
+export { milestoneOperation, migrateMilestoneLedger, MilestoneError } from "./lib/milestones.js";

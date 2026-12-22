@@ -99,7 +99,7 @@ pwiki search "怎样从上次的工作继续" -s --source .
 
 ## 数据放在哪里
 
-Markdown 原件留在自己的目录。索引、项目决策、交接记录和里程碑归档存放在 `WIKI_HOME`（默认 `~/.pwiki`）。索引可以重建，归档和记录不能从索引重建。备份时一起保留原件、配置和记录，具体见[归档与备份边界](docs/milestone-l1.md#使用与边界)。`WIKI_SOURCE` 只设定本机默认来源，不是权限隔离；`WIKI_MODELS_DIR` 可指定本地模型缓存。
+仓库是正文来源。Markdown、图片、文件、整理后的知识和项目决策写进指定仓库；附件保留原件，由正文相对链接。新版里程碑事务及归档保存在该仓库的 `.pwiki/milestones-v2.sqlite3`。索引和模型缓存可放 `WIKI_HOME`（默认 `~/.pwiki`）；旧里程碑、决策和纪要仍可能只有本地副本，不能当缓存删除。见[归档与备份边界](docs/milestone-l1.md#使用与边界)。`WIKI_SOURCE` 只设定本机默认来源，不是权限隔离；`WIKI_MODELS_DIR` 可指定本地模型缓存。
 
 ## 源码与验证
 

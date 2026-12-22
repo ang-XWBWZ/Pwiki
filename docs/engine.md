@@ -54,22 +54,9 @@ Pwiki/
 | `@llangtop/pwiki-api`     | HTTP API Adapter               |
 | `@llangtop/pwiki-webpage` | Web 管理端                        |
 
-### Dedicated knowledge areas
+### 旧领域知识的兼容读取
 
-Pwiki also maintains optional domain-context Markdown files under
-`<WIKI_HOME>/areas/<areaId>.md`. They are separate from loaded Markdown sources:
-external callers can create, read, and replace them through the Core API, CLI,
-MCP, or HTTP adapter, while normal source indexing, BM25, embeddings, and the
-query flow remain unchanged.
-
-```text
-pwiki area write ami/dlms --file ./ami-dlms-context.md
-pwiki area read ami/dlms
-```
-
-The area file is a maintained knowledge entry point for an external Agent or
-LLM workflow. Its replacement operation is atomic and limited to the dedicated
-`areas` directory; it does not run an internal Agent Loop.
+已有 `<WIKI_HOME>/areas/` 只用于旧库读取与迁移核对，默认不开放 CLI、stdio 和 HTTP 的通用领域写入口。可用 `pwiki area list`、`pwiki area read` 查旧内容。新知识、成果和附件直接保存到有写入权限的已加载仓库，如为 Markdown 用仓库条目工具写入并读回。兼容集成需要有意打开旧写入，不能把它作为仓库写入失败的备用方案。
 
 ---
 

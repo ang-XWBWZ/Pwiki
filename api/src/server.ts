@@ -95,9 +95,7 @@ function parseArgs(args: string[]): PwikiApiServerOptions {
     throw new Error(`Unknown argument: ${arg}`);
   }
   options.allowSourceManagement = explicitManagement ?? isLoopback(options.host ?? host);
-  options.allowKnowledgeAreaManagement = explicitKnowledgeAreaManagement
-    ?? explicitManagement
-    ?? isLoopback(options.host ?? host);
+  options.allowKnowledgeAreaManagement = explicitKnowledgeAreaManagement ?? false;
   return options;
 }
 

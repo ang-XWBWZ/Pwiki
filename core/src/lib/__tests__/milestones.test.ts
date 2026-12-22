@@ -1,10 +1,11 @@
+import Database from "better-sqlite3";
 import { afterEach,beforeEach,describe,expect,it } from "vitest";
 import { chmodSync,existsSync,mkdirSync,mkdtempSync,rmSync,statSync,symlinkSync,writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { WikiEngine } from "../../WikiEngine.js";
 import { markdownHash } from "../parser.js";
-import { milestoneOperation } from "../milestones.js";
+import { migrateMilestoneLedger,milestoneOperation } from "../milestones.js";
 
 let root: string, home: string, project: string, engine: WikiEngine, sourceId: string;
 const original = "# P\r\n最多重试 3 次\r\n", path = "policy.md", hash = markdownHash(original);
@@ -25,7 +26,7 @@ beforeEach(async() => {
 afterEach(async()=>{await engine.dispose();rmSync(root,{recursive:true,force:true});});
 describe("milestone lifecycle",()=>{
   it("nonmutating read does not create storage; exact source required",()=>{
-    expect(op({op:"list"}).items).toEqual([]);expect(existsSync(join(home,"milestones-v1.sqlite3"))).toBe(false);
+    expect(op({op:"list"}).items).toEqual([]);expect(existsSync(join(home,"milestones-v1.sqlite3"))).toBe(false);expect(existsSync(join(project,".pwiki"))).toBe(false);
     expect(()=>op({op:"list",sourceId:project})).toThrowError(expect.objectContaining({code:"UNKNOWN_SOURCE"}));
     expect(()=>op({op:"read",id:"x"})).toThrowError(expect.objectContaining({code:"NOT_FOUND"}));
   });
@@ -92,9 +93,56 @@ describe("milestone lifecycle",()=>{
     for (const bad of ["../policy.md","/policy.md",".secrets/policy.md","nested\\policy.md","node_modules/policy.md"])
       expect(()=>save("a",[{...item("z"),evidence:{path:bad,contentHash:hash}}])).toThrowError(expect.objectContaining({code:"INVALID_REQUEST"}));
   });
+  it("reads the repository lifecycle after rebuilding from an empty index home",async()=>{
+    save("fresh",[item("a")]); close("fresh");
+    expect(existsSync(join(home,"milestones-v1.sqlite3"))).toBe(false);
+    const repo = join(project,".pwiki","milestones-v2.sqlite3");
+    expect(existsSync(repo)).toBe(true);
+    await engine.dispose();
+    const copy=join(root,"renamed-repository");mkdirSync(copy);
+    const { cpSync }=await import("node:fs");
+    cpSync(project,copy,{recursive:true});
+    chmodSync(join(copy,".pwiki"),0o700);
+    engine = new WikiEngine({basePath:join(root,"new-cache")});
+    engine.addSource(copy);await engine.loadSource(copy);
+    sourceId=engine.sourceRefs[0].id;
+    const r=op({op:"read",id:"fresh",view:"history"});
+    expect(r.sourceId).toBe(sourceId);
+    expect(r.items[0].evidence.content).toBe(original);
+    expect(close("fresh").sourceId).toBe(sourceId);
+  });
+  it("previews and explicitly migrates all legacy rows without changing the old database",async()=>{
+    save("legacy",[item("old")]); const oldClose=close("legacy");
+    const repo=join(project,".pwiki","milestones-v2.sqlite3");
+    const {readFileSync,renameSync}=await import("node:fs");
+    const legacy=join(home,"milestones-v1.sqlite3"); renameSync(repo,legacy);
+    const db=new Database(legacy);
+    db.transaction(()=>{
+      for (const table of ["milestones","milestone_objects","milestone_requests"]) db.prepare("UPDATE "+table+" SET source=?").run(sourceId);
+    })();db.close();
+    const before=readFileSync(legacy);
+    expect(migrateMilestoneLedger(engine,sourceId)).toMatchObject({status:"preview",milestones:1,evidence:1,receipts:2});
+    expect(existsSync(repo)).toBe(false);
+    expect(op({op:"read",id:"legacy",view:"history"}).items[0].evidence.content).toBe(original);
+    expect(()=>save("new")).toThrowError(expect.objectContaining({code:"LEDGER_MIGRATION_REQUIRED"}));
+    expect(migrateMilestoneLedger(engine,sourceId,true)).toMatchObject({status:"migrated"});
+    expect(readFileSync(legacy)).toEqual(before);
+    expect(op({op:"read",id:"legacy",view:"history"}).items[0].evidence.content).toBe(original);
+    expect(close("legacy")).toEqual(oldClose);
+    expect(migrateMilestoneLedger(engine,sourceId,true)).toMatchObject({status:"repository_exists"});
+    save("new"); expect(readFileSync(legacy)).toEqual(before);
+  });
+  it("rejects unsafe repository storage without falling back to the index home",()=>{
+    if(process.platform==="win32") return;
+    const outside=join(root,"out");mkdirSync(outside, {mode:0o700});
+    symlinkSync(outside,join(project,".pwiki"));
+    expect(()=>save("x")).toThrowError(expect.objectContaining({code:"LEDGER_UNSAFE"}));
+    expect(existsSync(join(outside,"milestones-v2.sqlite3"))).toBe(false);
+    expect(existsSync(join(home,"milestones-v1.sqlite3"))).toBe(false);
+  });
   it("Unix ledger does not expose captured Markdown through permissive file modes or links",()=>{
     if (process.platform==="win32") return;
-    const f=join(home,"milestones-v1.sqlite3");save("a");
+    const f=join(project,".pwiki","milestones-v2.sqlite3");save("a");
     expect(statSync(f).mode & 0o777).toBe(0o600);chmodSync(f,0o644);
     expect(()=>op({op:"list"})).toThrowError(expect.objectContaining({code:"LEDGER_UNSAFE"}));
     rmSync(f);symlinkSync(join(root,"absent"),f);

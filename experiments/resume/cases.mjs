@@ -2,7 +2,7 @@
 // Keep the labels out of both retrieval and passage selection.
 export const cases = [
   ["wiki_configure_reranker 什么时候加载模型", "mcp/README.md", "不会立即下载或加载模型"],
-  ["wiki_area_write 怎么校验写入结果", "mcp/README.md", "回读并校验 `contentHash`"],
+  ["wiki_modify_entry 回读仓库原文 contentHash", "mcp/README.md", "回读并校验 `contentHash`"],
   ["pathPrefix 找不到结果会回退吗", "mcp/README.md", "限定检索没有结果时不会回退到全局数据"],
   ["pwiki search 如何指定目录", "cli/README.md", "--path-prefix"],
   ["pwiki compile 如何强制重编", "cli/README.md", "--force"],

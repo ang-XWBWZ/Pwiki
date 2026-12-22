@@ -34,7 +34,7 @@ test("reopen a saved reference against disk, even with a warm cache and duplicat
   await sandbox(async (engine, source) => {
     const area = "pwiki/test";
     const file = "mcp/README.md";
-    const hits = await engine.search("wiki_area_write 怎么校验写入结果", "keyword", { source: source.id });
+    const hits = await engine.search("wiki_modify_entry 回读仓库原文 contentHash", "keyword", { source: source.id });
     const selected = hits.find(h => h.relPath === file);
     const { content } = engine.readEntry(file, source.id);
     const passage = selectPassage(content, selected);

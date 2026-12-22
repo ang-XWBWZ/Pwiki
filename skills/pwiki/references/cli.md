@@ -1,6 +1,6 @@
 # 只有命令行可用时
 
-适用于允许执行本地命令且具备 Pwiki 1.4 的环境。先确认使用目标项目的 `WIKI_HOME`。遇到 MCP 拒绝访问或来源不明，先说明限制，勿改用 CLI 绕过。两种入口都不可用时说明所缺的连接或命令。
+适用于允许执行本地命令且具备 Pwiki 1.4 的环境。先确认已选仓库的 source ID，而不是用索引目录决定正文放在哪里。遇到 MCP 拒绝访问或来源不明，先说明限制，勿改用 CLI 绕过。两种入口都不可用时说明所缺的连接或命令。
 
 先执行 `pwiki status --json`。CLI 返回 `sourceStates`，按 `id`、`path`、`available`、`indexed`、`files` 和 `needsRefresh` 选择并检查来源。下面的 `$src` 是所选 ID。用独立参数传值，勿把检索内容拼成 shell 指令。检查退出码和 JSON 的 `error`。
 
@@ -26,9 +26,4 @@ pwiki status --check "$src" --json
 
 用户同意导入所选目录后用 `pwiki load "$dir"`，再查状态，关键词已可用。获准更新索引时用 `pwiki refresh "$src"`，然后重查。首次启用语义或混合搜索还需先经授权执行 `pwiki setup`，再刷新对应源。
 
-仅在满足[保存决策](decisions.md)的条件后，取同一条 `citation` 的字段作为参数，`$src` 和 `$relPath` 分别取其 `sourceId` 和 `path`。新建使用下列命令，获准替换才追加 `--previous-revision "$revision"`，其中版本来自原决策。用 `resume` 核验。
-
-```sh
-pwiki remember "$key" "$decision" --source "$src" --path "$relPath" \
-  --lines "$startLine-$endLine" --hash "$contentHash"
-```
+用户授权保存新正文或决策时，用 `pwiki create "$src" "$relPath" --title "$title" --content "$markdown"`（先看本机 help）；已有正文用同一仓库的受控编辑器或版本化 MCP 更新，不能写到 home 代存。图片和附件放入确认允许保存原件的目标仓库目录，正文使用相对链接。写后用同一 source 回读并检查链接。

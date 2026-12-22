@@ -12,7 +12,7 @@ const root = mkdtempSync(join(tmpdir(), "pwiki-demo-"));
 const source = join(root, "Pwiki");
 const cli = fileURLToPath(new URL("../../cli/dist/index.js", import.meta.url));
 const question = process.argv.slice(2).join(" ");
-const query = question || "wiki_area_write 怎么校验写入结果";
+const query = question || "wiki_modify_entry 回读仓库原文 contentHash";
 
 async function session(config, run) {
   const client = new Client({ name: "pwiki-demo", version: "1" });

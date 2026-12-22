@@ -105,7 +105,7 @@ export class PwikiApiService {
       backgroundEmbeddings: options.backgroundEmbeddings ?? true,
     });
     this.allowSourceManagement = options.allowSourceManagement ?? false;
-    this.allowKnowledgeAreaManagement = options.allowKnowledgeAreaManagement ?? this.allowSourceManagement;
+    this.allowKnowledgeAreaManagement = options.allowKnowledgeAreaManagement ?? false;
     this.maxResults = clampInteger(options.maxResults ?? 50, 1, 200, "maxResults");
     this.maxContentChars = clampInteger(options.maxContentChars ?? 100_000, 1, 2_000_000, "maxContentChars");
     this.maxKnowledgeAreaChars = clampInteger(options.maxKnowledgeAreaChars ?? 2_000_000, 1, 10_000_000, "maxKnowledgeAreaChars");
