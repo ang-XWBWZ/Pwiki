@@ -1,5 +1,7 @@
 # Pwiki
 
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
+
 **让下一位 Agent 接得上项目，也查得到依据。**
 
 Pwiki 是本机优先的 Markdown 知识库。用关键词找到原文、文件和行号；把进度、决定和依据留给下一次会话。工作结束后，里程碑完整归档，随时可以回看，但旧结论不会自动混入当前检索。
@@ -113,5 +115,11 @@ npm run demo
 ```
 
 演示使用临时目录和真实 stdio MCP，不改现有知识库。设置 `PWIKI_TEST_MODELS_DIR` 指向已有 BGE 模型的上级目录，可运行本地语义验证。真实浏览器、断网容器和复现命令见[里程碑验收](docs/milestone-l1.md#实测结果)。
+
+## 许可证 / License
+
+本仓库自本次许可变更起，对有权授权的 Pwiki 原创内容采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)。保留一般开发者使用、修改与分发的宽松授权，但不向 Anthropic 及协议定义的排除方授予许可。独立用户的自身用途按协议第 2(c) 节处理。第三方组件保留各自的许可证，旧版本已经合法授予的权利不被追溯撤销。本协议属于源码可见许可，并非 OSI 认可的开源许可证。
+
+Original Pwiki material is licensed under MITNC-1.0 from this change onward, subject to rights held by its copyright holders. Third-party licenses and previously granted rights remain intact. See [LICENSE](LICENSE) for the full terms and [the upstream license](https://github.com/the-shop/mitnc) for its origin.
 
 [Core](core/README.md) · [CLI](cli/README.md) · [MCP](mcp/README.md) · [HTTP API](api/README.md) · [Web](webpage/README.md) · [检索引擎](docs/engine.md) · [路线图](docs/milestones.md) · [独立 DSH 适配器](pwiki-dsh/README.md)

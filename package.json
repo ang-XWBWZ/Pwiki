@@ -2,6 +2,7 @@
   "name": "pwiki",
   "version": "1.7.1",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "description": "Wiki knowledge base — core engine, MCP server, and CLI",
   "workspaces": [
     "core",
