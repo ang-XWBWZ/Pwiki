@@ -1,21 +1,21 @@
 # npm 稳定版与源码候选版
 
-1.6.0 已在官方 npm 发布；Core、API、CLI、MCP、Webpage 的 `gitHead` 均为 `938412971327ab090925117862023d30d6b1a83b`。这版包含本机里程碑、归档时间线和范围检索，不含生产多端离线同步。根包和独立 DSH 不在五包中。**不要再次发布相同版本。**
+1.7.0 的发布范围是 Core、API、CLI、MCP、Webpage 五包。普通客户端对仓库默认只读，仓库状态只返回来源 ID 和相对路径；项目入口、历史与证据随仓库迁移。根包和独立 DSH 不在五包中。**不要再次发布同一版本。**
 
 ## 安装与核对
 
 使用[快速开始](../README.md#快速开始)，长期运行见[本机生产安装](../deploy/local-web/README.md)。版本号相同并不证明归档内容相同；需要复核时逐包获取精确版本：
 
 ```sh
-npm view @llangtop/pwiki-core@1.6.0 version gitHead dist.integrity --registry=https://registry.npmjs.org/
+npm view @llangtop/pwiki-core@1.7.0 version gitHead dist.integrity --registry=https://registry.npmjs.org/
 npm view @llangtop/pwiki-core dist-tags.latest --registry=https://registry.npmjs.org/
 ```
 
-依次检查 `core`、`api`、`cli`、`mcp`、`webpage`；可在临时目录用 `npm pack <包名>@1.6.0` 下载归档，核对 SHA-512 和实际安装文件。GitHub main、Git 标签、npm 与本机安装分别核验；其中一项不会自动更新另一项。
+依次检查 `core`、`api`、`cli`、`mcp`、`webpage`；可在临时目录用 `npm pack <包名>@1.7.0` 下载归档，核对 SHA-512 和实际安装文件。GitHub main、Git 标签、npm 与本机安装分别核验；其中一项不会自动更新另一项。
 
 ## 本机安装源码候选
 
-`1.7.0-rc.1` 为 Git 源码候选，不等于 npm 的 latest。先在干净 checkout 构建，再把**同一提交**的五包实际装入单独的 npm prefix。以下命令不登录、不发布、不改已有全局安装或知识库：
+要验证还未发布的源码，不要把其版本号当成 npm 的 latest。先在干净 checkout 构建，再把**同一提交**的五包实际装入单独的 npm prefix。以下命令不登录、不发布、不改已有全局安装或知识库：
 
 ```sh
 npm ci

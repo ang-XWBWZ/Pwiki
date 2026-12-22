@@ -10,9 +10,9 @@ Pwiki 是本机优先的 Markdown 知识库。用关键词找到原文、文件�
 
 ## 快速开始
 
-需要 Node.js 22 或以上版本。**npm 正式版 1.6.0 已提供本机里程碑、归档时间线、Web 控制台及 `start`、`connect --query`。无需克隆仓库。**
+需要 Node.js 22 或以上版本。**1.7.0 将项目入口、里程碑和交接元数据随仓库保存。无需克隆代码仓库。**
 
-**源码候选 1.7.0-rc.1** 与 npm 稳定版不是同一次发布。要体验本仓库的候选版本，按[候选包安装与回退](docs/npm-release.md#本机安装源码候选)从同一提交构建五包，不要从 npm 安装一个尚未发布的版本。
+普通 Agent 和 Web/API 默认对仓库只读。状态不返回物理路径，日常操作使用来源 ID 和相对路径。旧里程碑先按[备份和迁移说明](docs/milestone-l1.md)迁移，不把旧目录当缓存删除。文件版本和回收站、多端并发同步不在本版范围。
 
 | 我想做什么 | 入口 |
 | --- | --- |
@@ -23,7 +23,7 @@ Pwiki 是本机优先的 Markdown 知识库。用关键词找到原文、文件�
 ### npm 稳定版：先找到一条原文
 
 ```sh
-npm install -g @llangtop/pwiki-cli@1.6.0 @llangtop/pwiki-mcp@1.6.0
+npm install -g @llangtop/pwiki-cli@1.7.0 @llangtop/pwiki-mcp@1.7.0
 cd /path/to/your/markdown-project
 pwiki load .
 pwiki search "项目中确实存在的词" -k --source .
@@ -34,7 +34,7 @@ pwiki search "项目中确实存在的词" -k --source .
 ### 打开正式版 Web 工作台
 
 ```sh
-npm install -g @llangtop/pwiki-webpage@1.6.0
+npm install -g @llangtop/pwiki-webpage@1.7.0
 pwiki-webpage --host 127.0.0.1 --port 4317
 ```
 

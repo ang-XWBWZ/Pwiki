@@ -3,13 +3,13 @@
 在浏览器中搜索、阅读和编辑本地 Markdown。需要 Node.js 22 或更高版本。服务启动后打开 [本机工作区](http://127.0.0.1:4317/)，无需另起 HTTP API 进程。
 
 ```bash
-npm install -g @llangtop/pwiki-webpage@1.6.0
+npm install -g @llangtop/pwiki-webpage@1.7.0
 pwiki-webpage
 ```
 
-1.6.0 使用同版本 API 和 Core。需要保存项目决策时，请使用 CLI 或 MCP。Web 与 HTTP 适配器分别维护。
+1.7.0 使用同版本 API 和 Core。Web 默认只读，需用独立获准的本机流程保存项目决策。Web 与 HTTP 适配器分别维护。
 
-## 本机控制台与里程碑（1.6.0）
+## 本机控制台与里程碑（1.7.0）
 
 启动已安装的 Web 后，打开页面右上角的「控制台」。选择项目即可查看任务摘要、建议先看的文件和决策依据。工作区有未保存草稿时，打开或关闭控制台不会修改草稿；控制台的项目选择也不会改动编辑器当前项目。
 

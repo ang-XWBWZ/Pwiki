@@ -7,7 +7,7 @@ Pwiki 为支持 stdio MCP 的客户端提供本地检索、任务交接、项目
 ## 安装
 
 ```bash
-npm install -g @llangtop/pwiki-cli@1.6.0 @llangtop/pwiki-mcp@1.6.0
+npm install -g @llangtop/pwiki-cli@1.7.0 @llangtop/pwiki-mcp@1.7.0
 pwiki connect "/absolute/path/to/notes"
 ```
 
@@ -67,13 +67,13 @@ node cli/dist/index.js connect "/absolute/path/to/notes"
 
 刷新后重新检查证据，确认替换时再传入新 citation 和旧记录的 `revision` 作为 `previousRevision`。校验覆盖单份 Markdown 文本。其他文档更新或现实情况变化需要人来判断。领域文件是供核查的资料，不能授予操作权限。
 
-## 本机里程碑（1.6.0）
+## 本机里程碑（1.7.0）
 
 1. 用 `wiki_status` 确认工具和准确的 `sourceId`。对 `wiki_milestone` 传 `{"op":"list","sourceId":"<ID>"}` 列当前里程碑，再用 `op: "read"` 加选定的 `id` 继续。
 2. 回顾归档时明确使用 `view: "history"`。历史查询可用时间筛选；关键词搜索需要指定 `ids`，或明确传 `allHistory: true`。未命中不会扩大范围。
 3. 只在用户明确授权后通过 `wiki_milestone_write` 保存或关闭，传 `authorization: "user"`、读到的 `expectedVersion` 和稳定的 `requestId`；重试用同一 ID 和内容。保存后回读。
 
-该功能与本机 Web 共用所选仓库的里程碑账本，不等同于旧任务纪要；不自动迁移现存任务，包含在 npm 1.6.0 的本机 stdio 工具列表中，不包含在远程 HTTP MCP 工具列表中。见[使用与验收](../docs/milestone-l1.md)。
+该功能与本机 Web 共用所选仓库的里程碑账本，不等同于旧任务纪要；不自动迁移现存任务，读取能力包含在本机 stdio 工具列表中，不包含在远程 HTTP MCP 工具列表中。见[使用与验收](../docs/milestone-l1.md)。
 
 ## 任务交接
 

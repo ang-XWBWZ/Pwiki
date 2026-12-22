@@ -54,12 +54,12 @@ try {
     if (question) return;
     const first = context.passages[0];
     assert.equal(first.citation.path, "mcp/README.md");
-    assert(first.text.includes("回读并校验 `contentHash`"));
-    // This scripted choice stands in for the user's approval in a real session.
-    await call("wiki_remember", {
-      key: "area-writes", citation: first.citation,
-      decision: "After replacing a note, read it back and verify contentHash.",
-    });
+    assert(first.text.includes("回读仓库原文并校验 `contentHash`"));
+    // A separate local operator writes; the Agent's normal session stays read-only.
+    const c = first.citation;
+    execFileSync(process.execPath, [cli, "remember", "area-writes", "After replacing a note, read it back and verify contentHash.",
+      "--source", c.sourceId, "--path", c.path, "--lines", `${c.startLine}-${c.endLine}`, "--hash", c.contentHash],
+      { env: config.env });
     console.log("\n  Saved this decision with its source. Closing the agent.");
   });
 
@@ -71,7 +71,7 @@ try {
       console.log("  Source unchanged · " + note.decision);
       console.log("\n03   Someone edits the cited document outside Pwiki");
       const file = join(source, note.citation.path);
-      writeFileSync(file, readFileSync(file, "utf8").replace("回读并校验 `contentHash`", "回读（模拟修改，校验方式待定）"));
+      writeFileSync(file, readFileSync(file, "utf8").replace("回读仓库原文并校验 `contentHash`", "回读（模拟修改，校验方式待定）"));
       const { changes } = await call("wiki_status", { checkChanges: true });
       assert.equal(changes.modified, 1);
       console.log(`  Read-only check · ${changes.changes[0].path} modified · ${changes.unchanged} unchanged`);

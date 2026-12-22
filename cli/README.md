@@ -5,7 +5,7 @@
 ## 安装
 
 ```bash
-npm install -g @llangtop/pwiki-cli@1.6.0 @llangtop/pwiki-mcp@1.6.0
+npm install -g @llangtop/pwiki-cli@1.7.0 @llangtop/pwiki-mcp@1.7.0
 pwiki --version
 ```
 
