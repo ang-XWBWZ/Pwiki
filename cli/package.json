@@ -1,6 +1,6 @@
 {
   "name": "@llangtop/pwiki-cli",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "description": "Wiki knowledge base CLI — terminal search and management",
   "type": "module",
   "main": "./dist/index.js",
@@ -13,7 +13,7 @@
     "start": "node dist/index.js"
   },
   "dependencies": {
-    "@llangtop/pwiki-core": "1.7.0",
+    "@llangtop/pwiki-core": "1.7.1",
     "@modelcontextprotocol/sdk": "^1.0.0",
     "commander": "^12.0.0"
   },

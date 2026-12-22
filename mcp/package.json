@@ -1,6 +1,6 @@
 {
   "name": "@llangtop/pwiki-mcp",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "description": "Wiki knowledge base MCP server — for Claude Code, Cursor, and other MCP clients",
   "type": "module",
   "main": "./dist/index.js",
@@ -14,7 +14,7 @@
     "start": "node dist/index.js"
   },
   "dependencies": {
-    "@llangtop/pwiki-core": "1.7.0",
+    "@llangtop/pwiki-core": "1.7.1",
     "@modelcontextprotocol/sdk": "^1.0.0",
     "zod": "^3.22.0"
   },

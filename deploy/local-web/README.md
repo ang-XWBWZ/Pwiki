@@ -9,7 +9,7 @@
 1. 在知识库所有者的终端确认 Node ≥22、`pwiki --version`，以及 `pwiki status` 的来源正确。默认数据目录为 `~/.pwiki`。已安装的五包和 npm 正式包内容相同则无需重装。新装时用同一个 npm prefix：
 
    ```sh
-   npm install -g @llangtop/pwiki-core@1.7.0 @llangtop/pwiki-api@1.7.0 @llangtop/pwiki-cli@1.7.0 @llangtop/pwiki-mcp@1.7.0 @llangtop/pwiki-webpage@1.7.0
+   npm install -g @llangtop/pwiki-core@1.7.1 @llangtop/pwiki-api@1.7.1 @llangtop/pwiki-cli@1.7.1 @llangtop/pwiki-mcp@1.7.1 @llangtop/pwiki-webpage@1.7.1
    ```
 
 2. 关键词不需要推理依赖。要用已有向量模型，请在同一 prefix 安装 `@huggingface/transformers@^3`。不要为升级或启动 Web 运行全库重建，更不要删除 `WIKI_HOME`。导入新目录时才按[快速开始](../../README.md#快速开始)操作。
