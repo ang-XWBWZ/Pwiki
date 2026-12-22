@@ -203,7 +203,7 @@ program
 
 program
   .command("remember <key> <decision>")
-  .description("Save an explicit legacy decision receipt; durable decisions belong in repository Markdown")
+  .description("Save a cited receipt in the selected repository; keep the full decision in repository Markdown")
   .requiredOption("--source <id>", "Source ID in the citation")
   .requiredOption("--path <path>", "Source-relative Markdown path")
   .requiredOption("--lines <start-end>", "Reviewed line range, e.g. 12-14")
@@ -217,7 +217,7 @@ program
         citation: { sourceId: opts.source, path: opts.path, contentHash: opts.hash,
           startLine: Number(lines[1]), endLine: Number(lines[2]) },
       });
-      console.log(`${result.saved ? "Saved" : "Already saved"}  ${result.areaId}\nVerify  pwiki resume --source ${opts.source}`);
+      console.log(`${result.saved ? "Saved" : "Already saved"}  ${result.path}\nVerify  pwiki resume --source ${opts.source}`);
     } catch (error) {
       console.error(error instanceof Error ? error.message : String(error));
       process.exitCode = 1;

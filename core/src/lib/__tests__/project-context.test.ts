@@ -84,7 +84,7 @@ describe("project context", () => {
     renameSync(source, source + "-moved");
     await expect(engine.loadSource(source)).rejects.toThrow();
     expect(engine.status().sourceStates[0]).toMatchObject({ files: 1, available: false });
-    expect((await engine.context()).decisions[0].state).toBe("unavailable");
+    expect((await engine.context()).decisions).toEqual([]); // No host duplicate when the entire repository is absent.
   });
 
   it("counts complete embedded files, excluding partial vectors and LLM-only summaries", () => {

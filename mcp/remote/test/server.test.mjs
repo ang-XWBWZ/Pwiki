@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
-import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:https";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -325,23 +325,20 @@ if (!tlsDir) {
       await rename(accessFile + ".off", accessFile);
 
       await closeRemote();
-      const originalBackup = join(root, "original-backup");
+      const movedSource = join(root, "moved-originals");
       const restoredData = join(root, "new-empty-data");
-      await rename(projectA.sourcePath, originalBackup);
-      await cp(originalBackup, projectA.sourcePath, { recursive: true });
+      await rename(projectA.sourcePath, movedSource);
       await mkdir(restoredData);
-      for (const file of ["config.json", ".checkpoints"]) {
-        await cp(join(projectA.dataDir, file), join(restoredData, file), { recursive: true });
-      }
-      assert.deepEqual((await readdir(restoredData)).sort(), [".checkpoints", "config.json"]);
+      assert.deepEqual(await readdir(restoredData), []);
       remote = await startRemoteServer({
-        ...config, projects: [{ ...projectA, dataDir: restoredData }, projectB],
+        ...config, projects: [{ ...projectA, sourcePath: movedSource, dataDir: restoredData }, projectB],
       });
       const restored = await connect("alice", "restored-desktop");
       const { checkpoint: recovered } = await invoke(restored, "wiki_context", { taskId });
       assert.equal(recovered.id, progress.id);
       assert.equal(recovered.state, "unchanged");
-      assert.equal(recovered.references[0].sourceId, left.reference.sourceId);
+      assert.notEqual(recovered.references[0].sourceId, left.reference.sourceId);
+      assert.equal(recovered.references[0].sourceId, (await invoke(restored, "wiki_status")).sourceId);
       assert.equal((await invoke(restored, "wiki_minutes", { taskId })).total, 1);
       assert((await invoke(restored, "wiki_context", { query: "amberorchid" })).passages.some(
         passage => passage.text.includes("amberorchid"),

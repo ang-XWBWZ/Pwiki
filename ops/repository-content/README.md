@@ -2,14 +2,13 @@
 
 `pwiki-curate` 随 MCP npm 包提供一个**独立终端命令**，不属于 MCP tools。源代码构建后也可使用 `node mcp/operator/publish.mjs`。运行环境当前为 Linux + Node 22+ + GNU `/usr/bin/cp`；不支持 Windows 编辑操作（不尝试模拟 ACL）。已测试 Linux 普通文件、UTF-8、中文路径、CRLF、文件权限模式；特殊文件系统、SELinux、额外 ACL/xattr 和多主机行为没有完整实测。
 
-先按正常方式加载仓库，例如 `pwiki load /path/to/notes`，在同一 WIKI_HOME 下，用真实 sourceId 手工设置持久注册表 projects.json（Linux 文件权限 0600），例如：
+先按正常方式加载仓库，例如 `pwiki load /path/to/notes`。在仓库根目录审阅 `pwiki.projects.json`，只写项目 ID、项目根相对路径和已有的入口页，例如：
 
-```sh
-# 保存至当前 WIKI_HOME；仅首次新建，勿覆盖已有映射。
-(umask 077; set -C; printf '%s\n' '[{"sourceId":"notes-actual-id","id":"sensor","root":"projects/sensor","entry":"projects/sensor/start.md"}]' > "${WIKI_HOME:-$HOME/.pwiki}/projects.json")
+```json
+{"version":1,"projects":[{"id":"sensor","root":"projects/sensor","entry":"projects/sensor/start.md"}]}
 ```
 
-这只声明项目归属及入口，不授予任何写权限。如果已存在 projects.json，应人工合并新映射而不是覆盖全表。可选宿主环境变量 PWIKI_PROJECT_MAP（相同 JSON 格式）优先于持久文件；坏的覆盖值直接报错，不回退。安排一个已经存在的正文和入口（或入口已链接到的专题页）。准备一个本地 UTF-8 JSON 文件，例如：
+这只声明项目归属及入口，不授予任何写权限。不要覆盖已有登记。只有缺少仓库声明时才读取旧宿主映射。安排一个已经存在的正文和入口（或入口已链接到的专题页）。准备一个本地 UTF-8 JSON 文件，例如：
 
 ```json
 {

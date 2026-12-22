@@ -1,5 +1,10 @@
+import { randomUUID } from "node:crypto";
+import { lstatSync, linkSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { repositoryState } from "./repository-state.js";
+import { markdownHash } from "./parser.js";
 import { checkpointHistory, taskPage, type CheckpointView, type TaskSummary } from "./checkpoints.js";
-import { listKnowledgeAreas, readKnowledgeArea, writeKnowledgeArea } from "./knowledge-area.js";
+import { listKnowledgeAreas, readKnowledgeArea } from "./knowledge-area.js";
 import {
   listSourceRefs, normalizeMarkdownRelPath, normalizeRelPath, pathMatchesPrefix,
   readSourceIndex, currentDocument, projectSource,
@@ -89,10 +94,21 @@ export function verifySearchPage(hits: SearchHit[]) {
 const folder = (source: SourceRef) => `decisions/source-${source.id}/`;
 const footer = /\n\n> Pwiki evidence (\S+) L(\d+)-L(\d+) ([a-f0-9]{64})\n?$/;
 
+const decisionKey = /^[\p{L}\p{N}][\p{L}\p{N}_-]{0,79}$/u;
+function readRepositoryDecision(dir: string | undefined, key: string) {
+  if (!dir) return undefined;
+  const file = join(dir, key + ".md");
+  const stat = lstatSync(file, {throwIfNoEntry: false});
+  if (!stat) return undefined;
+  if (!stat.isFile() || stat.nlink !== 1 || stat.size > 32768) throw new Error("Invalid repository decision.");
+  const content = readFileSync(file, "utf8");
+  return { key, content, contentHash: markdownHash(content), updatedAt: stat.mtime.toISOString() };
+}
+
 export function rememberDecision({ key, decision, citation, previousRevision }: RememberInput) {
   const source = projectSource(citation.sourceId);
   if (source.id !== citation.sourceId) throw new Error("Use the source ID in the original citation.");
-  if (!/^[\p{L}\p{N}][\p{L}\p{N}_-]{0,79}$/u.test(key)) throw new Error("Use a short key with letters, digits, hyphens or underscores.");
+  if (!decisionKey.test(key)) throw new Error("Use a short key with letters, digits, hyphens or underscores.");
   if (!decision.trim() || decision.length > 2000) throw new Error("A decision must contain 1 to 2000 characters.");
   const { path, startLine, endLine, contentHash } = citation;
   if (normalizeMarkdownRelPath(path) !== path) throw new Error("Use the exact Markdown path in the citation.");
@@ -104,16 +120,31 @@ export function rememberDecision({ key, decision, citation, previousRevision }: 
   if (!validRange(startLine, endLine, doc.lines.length) || !doc.lines.slice(startLine - 1, endLine).join("").trim()) {
     throw new Error("Choose a non-empty line range from the source.");
   }
-  const id = folder(source) + key;
+  const dir = repositoryState(source, ["decisions"]);
+  const pathInRepository = ".pwiki/decisions/" + key + ".md";
   const body = decision.trim() + "\n\n> Pwiki evidence " + encodeURIComponent(path) +
     ` L${startLine}-L${endLine} ${contentHash}\n`;
-  const existing = readKnowledgeArea(id);
-  if (existing?.content === body) return { key, areaId: id, revision: existing.contentHash, saved: false };
-  if (existing?.contentHash !== previousRevision) {
-    throw new Error("Decision revision changed. Read the existing area before replacing it.");
+  const existing = readRepositoryDecision(dir, key);
+  if (existing?.content === body) return { key, path: pathInRepository, revision: existing.contentHash, saved: false };
+  if (!existing && readKnowledgeArea(folder(source) + key)) {
+    throw new Error("Old decision is read-only. Review and migrate it before writing this key.");
   }
-  const saved = writeKnowledgeArea(id, body);
-  return { key, areaId: id, revision: saved.contentHash, saved: true };
+  if (existing?.contentHash !== previousRevision) {
+    throw new Error("Decision revision changed. Read the current decision before replacing it.");
+  }
+  const destination = dir ?? repositoryState(source, ["decisions"], true)!;
+  const file = join(destination, key + ".md");
+  const temp = join(destination, "." + randomUUID() + ".tmp");
+  try {
+    writeFileSync(temp, body, {flag: "wx", mode: 0o600, flush: true});
+    if (!existing) linkSync(temp, file);
+    else {
+      if (readRepositoryDecision(destination, key)?.contentHash !== existing.contentHash)
+        throw new Error("Decision revision changed. Read the current decision before replacing it.");
+      renameSync(temp, file);
+    }
+  } finally { rmSync(temp, {force: true}); }
+  return { key, path: pathInRepository, revision: markdownHash(body), saved: true };
 }
 
 export function assembleContext(source: SourceRef, options: ContextOptions, hits: SearchHit[]): ProjectContext {
@@ -189,11 +220,24 @@ export function assembleContext(source: SourceRef, options: ContextOptions, hits
   }
 
   const prefix = folder(source);
-  const areas = listKnowledgeAreas(prefix.slice(0, -1)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const decisionDir = repositoryState(source, ["decisions"]);
+  const decisions = new Map<string, {key: string; updatedAt: string; read: () => {content: string; contentHash: string} | null | undefined}>();
+  for (const area of listKnowledgeAreas(prefix.slice(0, -1))) {
+    const key = area.id.slice(prefix.length);
+    decisions.set(key, {key, updatedAt: area.updatedAt, read: () => readKnowledgeArea(area.id)});
+  }
+  for (const file of decisionDir ? readdirSync(decisionDir) : []) {
+    if (!file.endsWith(".md")) continue;
+    const key = file.slice(0, -3);
+    if (!decisionKey.test(key)) continue;
+    const stat = lstatSync(join(decisionDir!, file), {throwIfNoEntry: false});
+    if (stat) decisions.set(key, {key, updatedAt: stat.mtime.toISOString(), read: () => readRepositoryDecision(decisionDir, key)});
+  }
+  const areas = [...decisions.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.key.localeCompare(b.key));
   const relevant = new Set(hits.map(hit => hit.relPath));
   for (const area of areas) {
     if (result.decisions.length >= limit) { result.truncated = true; break; }
-    const note = readKnowledgeArea(area.id);
+    const note = area.read();
     const match = note?.content.match(footer);
     if (!note || !match) continue;
     let path: string;
@@ -209,7 +253,7 @@ export function assembleContext(source: SourceRef, options: ContextOptions, hits
     const decision = state === "unchanged" ? note.content.slice(0, match.index) : undefined;
     if (decision && decision.length > budget - result.used) { result.truncated = true; continue; }
     result.used += decision?.length ?? 0;
-    result.decisions.push({ key: area.id.slice(prefix.length), state, revision: note.contentHash, decision,
+    result.decisions.push({ key: area.key, state, revision: note.contentHash, decision,
       citation: { sourceId: source.id, path, startLine, endLine, contentHash } });
   }
   // A project without saved guidance can introduce itself through its own README.

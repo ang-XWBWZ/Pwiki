@@ -250,3 +250,32 @@ test("two real stdio processes consume one persistent map without writing it", a
   });
   assert.equal(readFileSync(file, "utf8"), raw);
 });
+
+test("repository manifest wins, binds to the new source ID after moving, and never falls back when invalid", t => {
+  const {source, rows, create, env} = fixture(t);
+  const projects = rows.map(({id, root, entry}) => ({id, root, entry}));
+  const manifest = join(source.path, "pwiki.projects.json");
+  const raw = JSON.stringify(rows);
+  create("pwiki.projects.json", JSON.stringify({version:1,projects}));
+  const moved = {...source, id:"new-source-at-different-path"};
+  const route = selectProject(moved, "alpha", "invalid old override", env.WIKI_HOME);
+  assert.equal(route.state, "selected");
+  assert.equal(route.nextCall.arguments.source, moved.id);
+  for (const invalid of [
+    {version:2, projects},
+    {version:1, projects:rows},
+    {version:1, projects:[{...projects[0], entry:"../outside.md"}]},
+    {version:1, projects:[...projects,projects[0]]},
+  ]) {
+    writeFileSync(manifest,JSON.stringify(invalid));
+    assert.equal(selectProject(source, "alpha", raw).state, "invalid_map");
+  }
+  unlinkManifest();
+  if (process.platform !== "win32") {
+    symlinkSync(join(source.path, rows[0].entry), manifest);
+    assert.equal(selectProject(source,"alpha",raw).state,"invalid_map");
+    unlinkManifest();
+  }
+  assert.equal(selectProject(source,"alpha",raw).state,"selected");
+  function unlinkManifest() { rmSync(manifest,{force:true}); }
+});

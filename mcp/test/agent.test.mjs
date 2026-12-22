@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cpSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, renameSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -512,19 +512,16 @@ test("M1.5: restore original Markdown, checkpoints and decisions into an empty h
     await call("wiki_checkpoint", { ...handoff, references: [reference] });
     return status.sourceId;
   });
-  // Source IDs include the absolute source path. Restore original files at that path.
-  const archive = join(dir, "originals");
+  // Only repository bytes move, to a different path; neither config nor cache follows.
+  const archive = join(dir, "moved repository");
   renameSync(project, archive);
-  cpSync(archive, project, { recursive: true });
   const restored = join(dir, "empty home");
-  mkdirSync(restored);
-  for (const item of ["config.json", ".checkpoints", "areas"]) {
-    cpSync(join(env.WIKI_HOME, item), join(restored, item), { recursive: true });
-  }
-  assert(!existsSync(join(restored, "sources")));
-  await connect({ ...options, WIKI_HOME: restored }, async call => {
+  assert(!existsSync(join(env.WIKI_HOME, ".checkpoints")));
+  assert(!existsSync(join(env.WIKI_HOME, "areas", "decisions")));
+  assert(!existsSync(restored));
+  await connect({ ...options, WIKI_SOURCE: archive, WIKI_HOME: restored }, async call => {
     const status = await call("wiki_status");
-    assert.equal(status.sourceId, before);
+    assert.notEqual(status.sourceId, before);
     assert.equal(status.state, "keyword");
     assert.equal(status.onConnect.added, 1);
     const overview = await call("wiki_context");
@@ -536,6 +533,8 @@ test("M1.5: restore original Markdown, checkpoints and decisions into an empty h
     const { checkpoint } = await call("wiki_context", { taskId: overview.tasks[0].taskId });
     assert.equal(checkpoint.state, "unchanged");
     assert.equal(checkpoint.authorization, "user");
+    assert.equal(checkpoint.references[0].sourceId, status.sourceId);
+    assert.equal(decisions[0].citation.sourceId, status.sourceId);
     assert.equal(checkpoint.next, handoff.next);
     assert.equal((await call("wiki_context", { query, mode: "keyword" })).passages[0].citation.path, path);
     assert((await call("wiki_checkpoint", { ...handoff, id: "a2", previousId: checkpoint.id, status: "completed" })).saved);

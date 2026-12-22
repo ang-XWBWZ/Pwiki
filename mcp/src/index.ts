@@ -64,7 +64,7 @@ const OPERATION_GUIDE = `# Pwiki operation guide
 ## Read and search
 
 1. Call \`wiki_status\` to inspect sources, files, semantic state, embeddings, and compilation state.
-2. If empty, use \`wiki_load\` with a user-selected repository. Keyword search is ready immediately. Discover and select host-mapped projects with wiki_status(discoverProjects=true, projectId=...). Open the returned entry; routing metadata is not access control.
+2. If empty, use \`wiki_load\` with a user-selected repository. Keyword search is ready immediately. Discover and select repository-declared projects with wiki_status(discoverProjects=true, projectId=...). Open the returned entry; routing metadata is not access control.
 3. Use \`wiki_context\` for one project's evidence. Use projectOnly=true without query for saved decisions and entry points. Record approved decisions in repository Markdown. Legacy decision records are historical or auxiliary, not the only copy.
 4. For more results use \`wiki_search\` with a source ID and optional pathPrefix. Scoped search never falls back to other sources.
 5. Read a result with \`wiki_read_entry\`, \`wiki_read_chunk\`, or \`wiki_read_context\`, passing its \`sourceId\`.
@@ -501,7 +501,7 @@ if (process.env.PWIKI_ENABLE_PERSPECTIVES === "1") tool(
 
 tool(
   "wiki_checkpoint",
-  "Local coordination metadata only; save durable work and evidence in the selected repository first. Only after user approval or an enabled automatic policy, append a task snapshot. Include next, verified, unverified or pendingDecision. Reuse id for exact retries. Verify via wiki_context with taskId. Never turn progress into a decision.",
+  "Save a task snapshot in the selected repository; keep durable conclusions and evidence in the repository Markdown. Only after user approval or an enabled automatic policy, append a task snapshot. Include next, verified, unverified or pendingDecision. Reuse id for exact retries. Verify via wiki_context with taskId. Never turn progress into a decision.",
   {
     source: projectSelector,
     authorization: z.enum(["user", "policy"]).optional().describe("Required. Use user for explicit permission, policy only with PWIKI_AUTO_CHECKPOINT=1."),
@@ -544,7 +544,7 @@ tool(
 
 tool(
   "wiki_remember",
-  "Compatibility receipt in the local data directory, not a repository decision. First save reviewed decisions in repository Markdown. If the user specifically asks for a compatibility receipt, copy a citation from wiki_context. The file must still match. Verify with wiki_context using projectOnly=true without query. Replacing a key requires previousRevision.",
+  "Save a cited decision receipt in the selected repository. First save reviewed decisions in repository Markdown. If the user specifically asks for a receipt, copy a citation from wiki_context. The file must still match. Verify with wiki_context using projectOnly=true without query. Replacing a key requires previousRevision.",
   {
     key: z.string().min(1).max(80).describe("Short project-local name using letters, digits, underscore or hyphen."),
     decision: z.string().trim().min(1).max(2000).describe("The reviewed decision and its reason."),
@@ -1116,7 +1116,7 @@ tool(
   "Call this first. If sources=0, call wiki_load. Use discoverProjects=true for a repository project map; select projectId explicitly before opening its entry. Maps guide routing, not permissions. If semantic=OFF, call wiki_enable_semantic only for optional model search. If embeddings < files or coverage is partial, call wiki_refresh. Use checkChanges to check for external edits.",
   {
     source: z.string().trim().min(1).optional().describe("Select one repository by source ID, unique name or path."),
-    discoverProjects: z.boolean().optional().describe("Return host-declared project routing metadata for the selected repository. No file bodies or writes."),
+    discoverProjects: z.boolean().optional().describe("Return repository-declared project routing metadata for the selected repository. No file bodies or writes."),
     projectId: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}$/).optional().describe("Select one declared project and return its exact entry path; does not select a global session scope or confer authorization."),
     checkChanges: z.boolean().optional().describe("Compare Markdown content hashes to the index without writing. Requires a single selected source. Lists at most 20 paths."),
   },

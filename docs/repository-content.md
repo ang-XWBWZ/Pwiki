@@ -14,15 +14,17 @@
 
 ## 给现有仓库标出项目入口（可选）
 
-1. 用本地 MCP 的 `wiki_status` 查看已加载的来源；没有时，只对选定的仓库运行一次 `wiki_load`。记下返回的实际 sourceId。
-2. 本机用户可在 **WIKI_HOME/projects.json** 保存一次入口表，供以后的本地 MCP 和终端整理共用；它是下面的 JSON 数组。不要把注册表放在待检索的仓库中。Unix 上使用本人所有、仅本人读写（0600）的普通文件，不用符号链接；已有文件先审阅合并，不覆盖。下例的占位 sourceId 必须换成上一步的值：
+1. 只加载选定的仓库一次。将入口登记写进仓库根目录的 **pwiki.projects.json**，随仓库版本管理：
    ```json
-   [
-     {"sourceId":"SOURCE_ID","id":"importer","root":"products/import","entry":"products/import/从这里开始.md"},
-     {"sourceId":"SOURCE_ID","id":"reporter","root":"products/report","entry":"products/report/guide.md"}
-   ]
+   {"version":1,"projects":[
+     {"id":"importer","root":"products/import","entry":"products/import/从这里开始.md"},
+     {"id":"reporter","root":"products/report","entry":"products/report/guide.md"}
+   ]}
    ```
-3. 为单次部署也可用同样 JSON 设置 `PWIKI_PROJECT_MAP`，显式覆盖文件；错误覆盖不会悄悄退回原配置。无法核实文件权限的平台使用环境变量。调用 `wiki_status({source:"SOURCE_ID",discoverProjects:true})` 看可选入口；明确选定 importer 后传同样参数并加 `projectId:"importer"`，用返回的精确路径打开原文。要读带出处的入口段落，直接用 `wiki_context({source:"SOURCE_ID",projectId:"importer"})`。没有登记就按原有流程工作，不把第一个 README 当成已选项目。
+2. 内容只包含仓库相对路径和项目 ID。登记不写机器路径或 sourceId。旧环境变量和 home 注册表仅供没有仓库声明的旧仓库读取；损坏的仓库声明应修正，而不是静默退回。
+3. 用 `wiki_status({source,discoverProjects:true})` 列入口，传 `projectId` 选择。没有声明时不猜测项目。普通读者仍从仓库 Markdown 中的入口链接导航。
+
+**换机：** 停止写入，复制整个仓库（包括隐藏的 `.pwiki/` 和附件）。在新环境用 `pwiki load <新路径>` 重新建立关键词索引，无需旧 home。项目入口、里程碑、证据、交接记录和决策回执随仓库保存。旧版 home 遗留记录要先审核、迁移或收录到原有正文；凭据、访问权限和设备设置单独配置。不用文件同步程序合并两台机器正同时写入的 SQLite。
 
 这个模式每次只处理**一篇已选文档**。可传 `pathPrefix` 指定该项目下的确切 Markdown 相对路径（不是整个目录）；加 `query` 只在那篇文章里找证据。结果注明 `scope:"document"`。属于另一个或内嵌项目的文件不读取。旧的 `taskId`、仓库级决策和里程碑没有该归属保证，不能把整个资料库的交接内容当成当前项目状态。
 

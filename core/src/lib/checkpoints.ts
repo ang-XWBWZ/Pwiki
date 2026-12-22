@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { wikiHome } from "../config.js";
 import { markdownHash } from "./parser.js";
 import { currentDocument, projectSource, normalizeMarkdownRelPath, readSourceIndex } from "./source-shard.js";
 import type { FileEntry, SourceRef } from "./types.js";
+import { repositoryState } from "./repository-state.js";
 import { withWorkspaceWrite } from "./workspace-write.js";
 
 export const taskStatuses = ["active", "blocked", "paused", "pending", "completed", "cancelled", "retracted"] as const;
@@ -57,19 +58,31 @@ function serialize(record: Snapshot): string {
   return ["---\npwiki: " + JSON.stringify(metadata) + "\n---", ...blocks].join("\n\n") + "\n";
 }
 
-function directory(source: SourceRef, taskId?: string, create = false) {
+function legacyDirectory(source: SourceRef, taskId?: string) {
   let dir = wikiHome();
   const parts = [".checkpoints", source.id];
   if (taskId) parts.push(markdownHash(key(taskId)));
   for (const part of parts) {
     dir = join(dir, part);
     const stat = lstatSync(dir, { throwIfNoEntry: false });
-    if (!stat) {
-      if (!create) return undefined;
-      mkdirSync(dir, { mode: 0o700 });
-    } else if (!stat.isDirectory()) invalid("Invalid checkpoint directory.");
+    if (!stat) return undefined;
+    if (!stat.isDirectory()) invalid("Invalid checkpoint directory.");
   }
   return dir;
+}
+
+const repositoryIdentity = "repository";
+function journalRoot(source: SourceRef, create = false) {
+  return repositoryState(source, ["checkpoints"], create);
+}
+function directory(source: SourceRef, taskId: string, create = false) {
+  const name = markdownHash(key(taskId));
+  const portable = repositoryState(source, ["checkpoints", name]);
+  const legacy = legacyDirectory(source, taskId);
+  if (portable) return portable;
+  if (!create) return legacy;
+  if (legacy && journal(legacy).length) invalid("Old task history is read-only. Review and migrate it before writing this task.");
+  return repositoryState(source, ["checkpoints", name], true);
 }
 
 function journal(dir: string) {
@@ -78,7 +91,8 @@ function journal(dir: string) {
 
 function read(dir: string, name: string, source: SourceRef): Snapshot {
   const file = join(dir, name);
-  if (!lstatSync(file).isFile()) invalid("Checkpoint must be a regular file.");
+  const stat = lstatSync(file);
+  if (!stat.isFile() || stat.nlink !== 1) invalid("Checkpoint must be a regular file.");
   const raw = readFileSync(file, "utf8").replaceAll("\r\n", "\n");
   const header = /^---\npwiki: ([^\n]+)\n---\n/.exec(raw);
   if (!header) invalid("Invalid checkpoint header.");
@@ -86,14 +100,21 @@ function read(dir: string, name: string, source: SourceRef): Snapshot {
   for (const match of raw.matchAll(/^## (next|pendingDecision|unverified|verified)\n\n(> [^\n]*(?:\n> [^\n]*)*)/gm)) {
     record[match[1] as keyof Progress] = match[2].replace(/^> /gm, "");
   }
-  if (record.sourceId !== source.id || directory(source, record.taskId) !== dir ||
+  const portable = record.sourceId === repositoryIdentity;
+  const expectedDir = portable ? repositoryState(source, ["checkpoints", markdownHash(key(record.taskId))]) :
+    record.sourceId === source.id ? legacyDirectory(source, record.taskId) : undefined;
+  if (expectedDir !== dir ||
       !name.endsWith("-" + markdownHash(key(record.id)) + ".md") ||
       !taskStatuses.includes(record.status) || !Array.isArray(record.references) ||
       typeof record.title !== "string" || record.title.length > 100 || typeof record.createdAt !== "string" ||
       serialize(record) !== raw) {
     invalid("Invalid or misplaced checkpoint. Check the Markdown backup.");
   }
-  return record;
+  return portable ? { ...record, sourceId: source.id,
+    references: record.references.map(ref => {
+      if (ref.sourceId !== repositoryIdentity) invalid("Checkpoint reference belongs outside this repository.");
+      return {...ref, sourceId: source.id};
+    }) } : record;
 }
 
 function inspect(refs: FileReference[], source: SourceRef, entries: Record<string, FileEntry>) {
@@ -130,6 +151,11 @@ function snapshot(source: SourceRef, input: CheckpointInput, createdAt: string):
   return record;
 }
 
+function portableRecord(record: Snapshot) {
+  return {...record, sourceId: repositoryIdentity,
+    references: record.references.map(ref => ({...ref, sourceId: repositoryIdentity}))};
+}
+
 export async function appendCheckpoint(selector: string | undefined, input: CheckpointInput) {
   if (input.authorization !== "user" && !(input.authorization === "policy" && process.env.PWIKI_AUTO_CHECKPOINT === "1")) {
     throw new CheckpointError("NOT_AUTHORIZED", "Request approval or enable an authorized host policy.");
@@ -163,7 +189,7 @@ export async function appendCheckpoint(selector: string | undefined, input: Chec
     const name = String(sequence).padStart(12, "0") + suffix;
     const temp = join(dir, "." + randomUUID() + ".tmp");
     try {
-      writeFileSync(temp, serialize(record), { flag: "wx", mode: 0o600, flush: true });
+      writeFileSync(temp, serialize(portableRecord(record)), { flag: "wx", mode: 0o600, flush: true });
       renameSync(temp, join(dir, name));
     } finally {
       rmSync(temp, { force: true });
@@ -181,16 +207,19 @@ export interface TaskSummary {
 
 export function taskPage(source: SourceRef, offset: number, limit: number, budget: number, includeClosed = false) {
   if (!Number.isSafeInteger(offset) || offset < 0) invalid("Invalid task offset.");
-  const root = directory(source);
   const all: TaskSummary[] = [];
-  for (const item of root ? readdirSync(root, { withFileTypes: true }) : []) {
-    if (!item.isDirectory() || !/^[a-f0-9]{64}$/.test(item.name)) continue;
-    const dir = join(root!, item.name);
-    const [latest] = journal(dir);
-    if (!latest) continue;
-    const { taskId, title, status, createdAt } = read(dir, latest, source);
-    if (!includeClosed && ["completed", "cancelled", "retracted"].includes(status)) continue;
-    all.push({ taskId, title, status, updatedAt: createdAt });
+  const visited = new Set<string>();
+  for (const root of [journalRoot(source), legacyDirectory(source)]) {
+    for (const item of root ? readdirSync(root, { withFileTypes: true }) : []) {
+      if (!item.isDirectory() || !/^[a-f0-9]{64}$/.test(item.name)) continue;
+      const dir = join(root!, item.name);
+      const [latest] = journal(dir);
+      if (!latest || visited.has(item.name)) continue;
+      visited.add(item.name);
+      const { taskId, title, status, createdAt } = read(dir, latest, source);
+      if (!includeClosed && ["completed", "cancelled", "retracted"].includes(status)) continue;
+      all.push({ taskId, title, status, updatedAt: createdAt });
+    }
   }
   all.sort((a, b) => taskStatuses.indexOf(a.status) - taskStatuses.indexOf(b.status) ||
     b.updatedAt.localeCompare(a.updatedAt) || a.taskId.localeCompare(b.taskId));

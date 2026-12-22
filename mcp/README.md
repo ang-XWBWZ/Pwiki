@@ -41,7 +41,7 @@ node cli/dist/index.js connect "/absolute/path/to/notes"
 
 ### 同一仓库中的多个项目
 
-不要为同一仓库的每个子目录重复加载。Unix 用户可在本人的 WIKI_HOME/projects.json 中维护私有（0600、无符号链接）注册表。也可以在本地服务进程的环境中设 `PWIKI_PROJECT_MAP` 显式覆盖，例如 `[{"sourceId":"SOURCE_ID","id":"alpha","root":"manuals/alpha","entry":"manuals/alpha/start.md"}]`。将 `SOURCE_ID` 换成已登记来源的实际 ID。调用 `wiki_status({source,discoverProjects:true})` 只列声明的入口；选定后调用 `wiki_status({source,projectId:"alpha"})`，按返回的 `repository.nextCall` 打开原文。带出处读取可直接使用 `wiki_context({source,projectId:"alpha"})`；可选 `pathPrefix` 是项目内的确切 Markdown 文件，`query` 仅查所选文件。项目模式不接收旧任务或决策筛选参数。未登记的项目不自动猜测，旧检索接口仍可用。此映射与权限或搜索隔离无关。
+不要为同一仓库的子目录重复加载。在仓库根目录放置 `pwiki.projects.json`，例如 `{"version":1,"projects":[{"id":"alpha","root":"manuals/alpha","entry":"manuals/alpha/start.md"}]}`。只用仓库相对路径，不存机器路径或 sourceId。仓库声明优先；只有缺少文件时才读取旧的 `PWIKI_PROJECT_MAP` 或 Unix 的私有 `WIKI_HOME/projects.json`。坏的仓库声明不会回退。用 `wiki_status({source,discoverProjects:true})` 列入口，再传 `projectId` 选择；`wiki_context({source,projectId})` 读取入口，`pathPrefix` 可指定项目内的一篇 Markdown，`query` 只查该篇。项目模式不接收旧任务或决策筛选参数。入口登记不授予权限。
 
 本包另带受信操作员命令 `pwiki-curate --help`（Linux）。它默认预览，只整理已登记项目的已有正文及必要导航；不会注册为 MCP 写工具。读资料或加载仓库均不意味着获准写入。
 
@@ -55,7 +55,7 @@ node cli/dist/index.js connect "/absolute/path/to/notes"
 
 调用 `wiki_context` 并传入 `{"query":"如何校验写入结果"}`，从 `passages` 选出支持结论的原文。默认最多返回 5 段原文和 5 个决策，`budget` 限制原文与决策正文的合计 UTF-16 长度，默认 3000，不含元数据。检查 `truncated` 与 `refresh`。需要完整原文时按 source ID 和 path 读取。
 
-长期决策先写进仓库 Markdown；如用户另行要求保存兼容回执，再调用 `wiki_remember`，传入短名称 `key`、包含原因的 `decision` 以及原样复制的 `passages[i].citation`。记录保存为当前数据目录下的 Markdown 领域文件。再次调用 `wiki_context`，省略 query，传 `projectOnly: true` 查看决策。有 query 时只显示命中文档关联的记录。
+长期决策先写进仓库 Markdown；如用户另行要求保存兼容回执，再调用 `wiki_remember`，传入短名称 `key`、包含原因的 `decision` 以及原样复制的 `passages[i].citation`。回执保存为仓库内 `.pwiki/decisions/` 下的 Markdown 文件。再次调用 `wiki_context`，省略 query，传 `projectOnly: true` 查看决策。有 query 时只显示命中文档关联的记录。
 
 | 状态 | 含义 |
 | --- | --- |
@@ -130,7 +130,7 @@ node cli/dist/index.js connect "/absolute/path/to/notes"
 | `wiki_checkpoint` | 按授权追加一份完整的任务纪要 |
 | `wiki_minutes` | 分页回顾一项任务的历史 |
 | `wiki_list_files` | 分页列出一个源内的 Markdown 路径 |
-| `wiki_remember` | 明确请求时追加旧格式决策回执；仓库正文优先 |
+| `wiki_remember` | 明确请求时在仓库保存决策回执；仓库正文优先 |
 | `wiki_search` | 搜索，默认 hybrid；可指定 `source` + `pathPrefix` |
 | `wiki_read_entry` | 按相对路径读全文；建议传入搜索结果的 `sourceId` |
 | `wiki_read_chunk` | 按搜索结果中的 chunk 索引读取片段 |

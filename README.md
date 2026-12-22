@@ -44,6 +44,10 @@ pwiki-webpage --host 127.0.0.1 --port 4317
 pwiki start "/path/to/your/markdown-project" --query "项目中确实存在的词"
 ```
 
+## 换机与备份
+
+**备份仓库，不备份索引当原文。** 停止写入后复制整个 Markdown 仓库，包括附件、项目入口清单 `pwiki.projects.json` 和隐藏目录 `.pwiki/`。在新环境用 `pwiki load <新路径>` 重建关键词索引。正文、项目入口、里程碑及其证据、交接和决策回执随仓库恢复；凭据、客户端配置与模型缓存另行设置。旧版独存于 home 的记录要先迁移。整仓迁移不等于多端同时写入或合并 SQLite。
+
 ## 本机里程碑
 
 **继续工作 → 关闭并归档 → 在时间线上找回。**

@@ -22,8 +22,8 @@ if (!args.length || (args.length === 1 && args[0] === "--help")) {
   console.log(`Usage: pwiki-curate PLAN.json [--apply PREVIEW_SHA256]
 Review the printed Markdown before/after and digest; only --apply with that
 digest writes. Requires a loaded repository in the selected WIKI_HOME, and
-the owner-configured WIKI_HOME/projects.json (0600). PWIKI_PROJECT_MAP,
-if set, overrides that file. Linux local operator; existing files only.
+pwiki.projects.json at the repository root (or a legacy host map only
+if absent). Linux local operator; existing files only.
 Never expose this command to untrusted remote callers.`);
   process.exitCode = args.length ? 0 : 2;
 } else {

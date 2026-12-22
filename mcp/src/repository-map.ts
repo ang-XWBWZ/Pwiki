@@ -2,7 +2,7 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpat
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { wikiHome, type SourceRef } from "@llangtop/pwiki-core";
 
-/** Host-provided routing metadata. It is never an authorization grant or a source index. */
+/** Repository routing metadata. It is never an authorization grant or a source index. */
 export interface RepositoryProject {
   sourceId: string;
   id: string;
@@ -69,28 +69,37 @@ function sameSnapshot(a: BigIntStats, b: BigIntStats): boolean {
   return sameIdentity(a, b) && a.uid === b.uid && a.mode === b.mode && a.nlink === b.nlink &&
     a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
 }
-function privateMap(stat: BigIntStats, uid: bigint): boolean {
-  return stat.isFile() && stat.uid === uid && stat.nlink === 1n && stat.size <= BigInt(MAX_MAP_BYTES) &&
-    ((stat.mode & 0o7777n) === 0o600n || (stat.mode & 0o7777n) === 0o400n);
+function privateMap(stat: BigIntStats, uid: bigint | undefined, repository = false): boolean {
+  return stat.isFile() && stat.nlink === 1n && stat.size <= BigInt(MAX_MAP_BYTES) &&
+    (uid === undefined ? repository : stat.uid === uid) &&
+    (repository ? uid === undefined || (stat.mode & 0o7133n) === 0n :
+      ((stat.mode & 0o7777n) === 0o600n || (stat.mode & 0o7777n) === 0o400n));
 }
 
-/** Read owner-controlled host state, never Markdown workspace configuration.
+/** Read bounded routing declarations without executing or authorizing anything.
  * Directory identities and metadata are checked before and after reading the
  * bounded descriptor. Sticky ancestors (e.g. /tmp) are supported; an unsafe
  * writable home itself is not. Same-UID malicious writers are outside this
  * routing feature's trust model, not new ACL principals.
  */
-function readMapFile(home: string): { raw: string } | "unbound" | "invalid_map" {
+function readMapFile(home: string, repository = false): { raw: string } | "unbound" | "invalid_map" {
   let fd: number | undefined;
   try {
     if (!isAbsolute(home) || resolve(home) !== home) return "invalid_map";
-    const file = join(home, "projects.json");
-    // On Windows POSIX mode bits do not establish ACLs. Env remains available.
-    if (process.platform === "win32" || !process.geteuid || !constants.O_NOFOLLOW) {
+    const file = join(home, repository ? "pwiki.projects.json" : "projects.json");
+    // Legacy host files require POSIX private modes. Repository declarations
+    // are navigation, not ACLs, and still undergo file identity checks.
+    const posix = !!process.geteuid && process.platform !== "win32";
+    if (!repository && (!posix || !constants.O_NOFOLLOW)) {
       try { lstatSync(file); } catch (error) { return absent(error) ? "unbound" : "invalid_map"; }
       return "invalid_map";
     }
-    const uid = BigInt(process.geteuid());
+    // An explicitly loaded, physical repository is the trust anchor for its
+    // manifest. A missing manifest does not prevent loading older repositories.
+    if (repository) {
+      try { lstatSync(file); } catch (error) { return absent(error) ? "unbound" : "invalid_map"; }
+    }
+    const uid = posix ? BigInt(process.geteuid!()) : undefined;
     const chain: { path: string; stat: BigIntStats }[] = [];
     for (let path = home; ; path = dirname(path)) {
       let stat: BigIntStats;
@@ -98,25 +107,25 @@ function readMapFile(home: string): { raw: string } | "unbound" | "invalid_map" 
         return absent(error) ? "unbound" : "invalid_map";
       }
       if (!stat.isDirectory() || stat.isSymbolicLink() ||
-          (path === home ? stat.uid !== uid || (stat.mode & 0o022n) !== 0n
-            : (stat.mode & 0o022n) !== 0n && (stat.mode & 0o1000n) === 0n)) return "invalid_map";
+          (uid !== undefined && (path === home ? stat.uid !== uid || (stat.mode & 0o022n) !== 0n
+            : (stat.mode & 0o022n) !== 0n && (stat.mode & 0o1000n) === 0n))) return "invalid_map";
       chain.push({ path, stat });
-      if (dirname(path) === path) break;
+      if (repository || dirname(path) === path) break;
     }
     if (realpathSync(home) !== home) return "invalid_map";
     let before: BigIntStats;
     try { before = lstatSync(file, { bigint: true }); } catch (error) {
       return absent(error) ? "unbound" : "invalid_map";
     }
-    if (!privateMap(before, uid) || realpathSync(file) !== file) return "invalid_map";
-    fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | (constants.O_NONBLOCK ?? 0));
+    if (!privateMap(before, uid, repository) || realpathSync(file) !== file) return "invalid_map";
+    fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     const opened = fstatSync(fd, { bigint: true });
     const stableChain = () => realpathSync(home) === home && chain.every(item => {
       const now = lstatSync(item.path, { bigint: true });
       return now.isDirectory() && sameIdentity(item.stat, now) &&
         now.uid === item.stat.uid && now.mode === item.stat.mode;
     });
-    if (!privateMap(opened, uid) || !sameSnapshot(before, opened) || !stableChain()) return "invalid_map";
+    if (!privateMap(opened, uid, repository) || !sameSnapshot(before, opened) || !stableChain()) return "invalid_map";
     const buffer = Buffer.alloc(MAX_MAP_BYTES + 1);
     let length = 0;
     while (length < buffer.length) {
@@ -126,7 +135,7 @@ function readMapFile(home: string): { raw: string } | "unbound" | "invalid_map" 
     }
     const final = fstatSync(fd, { bigint: true });
     const current = lstatSync(file, { bigint: true });
-    if (length > MAX_MAP_BYTES || BigInt(length) !== final.size || !privateMap(final, uid) ||
+    if (length > MAX_MAP_BYTES || BigInt(length) !== final.size || !privateMap(final, uid, repository) ||
         !sameSnapshot(opened, final) || !sameSnapshot(final, current) || !stableChain() ||
         realpathSync(file) !== file) return "invalid_map";
     return { raw: new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, length)) };
@@ -165,16 +174,35 @@ function parseMap(raw: string): RepositoryProject[] | undefined {
   } catch { return; }
 }
 
+function parseRepositoryMap(raw: string, source: SourceRef) {
+  try {
+    const map = JSON.parse(raw);
+    if (!map || Object.keys(map).sort().join(",") !== "projects,version" ||
+        map.version !== 1 || !Array.isArray(map.projects) || map.projects.length > 128) return;
+    const rows: unknown[] = map.projects;
+    if (rows.some(row => !row || typeof row !== "object" ||
+        Object.keys(row).sort().join(",") !== "entry,id,root")) return;
+    return parseMap(JSON.stringify(rows.map(row => ({ ...(row as object), sourceId: source.id }))));
+  } catch { return; }
+}
+
 /** A project is explicitly named, even when just one has been mapped. No filesystem search for an entry. */
 export function selectProject(source: SourceRef | undefined, projectId?: string, raw = process.env.PWIKI_PROJECT_MAP, home?: string): ProjectRoute {
   if (!source) return { state: "choose_source" };
-  let input = raw;
-  if (input === undefined) {
+  const portable = readMapFile(resolve(source.path), true);
+  if (portable === "invalid_map") return { state: "invalid_map" };
+  let rows: RepositoryProject[] | undefined;
+  if (portable !== "unbound") {
+    // Canonical declarations follow the repository. Old host registrations
+    // may not shadow it, even when an old environment override is still set.
+    rows = parseRepositoryMap(portable.raw, source);
+  } else if (raw !== undefined) {
+    rows = parseMap(raw);
+  } else {
     const fromFile = readMapFile(home ?? wikiHome());
     if (typeof fromFile === "string") return { state: fromFile };
-    input = fromFile.raw;
+    rows = parseMap(fromFile.raw);
   }
-  const rows = parseMap(input);
   if (!rows) return { state: "invalid_map" };
   const projects = rows.filter(row => row.sourceId === source.id);
   if (!projects.length) return { state: projectId === undefined ? "unbound" : "unknown_project" };
